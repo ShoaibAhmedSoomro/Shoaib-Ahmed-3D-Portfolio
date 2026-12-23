@@ -72,13 +72,4 @@ export const projects: Project[] = [
     alt: "ShoaibCrypto: crypto market data",
     link: "https://github.com/ShoaibAhmedSoomro/ShoaibCrypto",
   },
-  {
-    id: "08",
-    title: "QR Gen",
-    category: "Utility · Web Tool",
-    tools: "JavaScript QR-code generator",
-    image: "/images/placeholder.webp",
-    alt: "QR Gen",
-    link: "https://github.com/ShoaibAhmedSoomro/QR-Gen",
-  },
 ];
