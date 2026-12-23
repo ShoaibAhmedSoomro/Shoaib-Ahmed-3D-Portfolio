@@ -5,65 +5,80 @@ import { GLTFLoader } from "three-stdlib";
 // scripts/build-me.mjs; the original face stays in the rig, hidden, because
 // its blink and eyebrow tracks drive the new face.
 const HEAD_SCALE = 0.8;
-const HEAD_POSITION = new THREE.Vector3(0, 13.4, -0.12);
+const HEAD_POSITION = new THREE.Vector3(0, 13.8, -0.12);
 const NECK_POSITION = new THREE.Vector3(0, 12, -0.35);
 const REPLACED = ["Plane007", "hair", "Ear001", "Eyebrow", "EYEs001", "Neck"];
 
 export const loadHead = (loader: GLTFLoader) =>
   Promise.all([
-    loader.loadAsync("/models/me.glb"),
-    new THREE.TextureLoader().loadAsync("/models/me-face.webp"),
+    loader.loadAsync("/models/me-head.glb"),
+    new THREE.TextureLoader().loadAsync("/models/me-skin.webp"),
   ]);
 
-const FACE_PARS = /* glsl */ `
-varying vec3 vP; varying vec3 vN;
-uniform sampler2D uFace; uniform float uBlink; uniform float uBrow;
-float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9, 78.2, 37.7))) * 43758.5); }
-float noise(vec3 p) {
-  vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
-}`;
+// The portrait already contains its own light, so skin is shown mostly as
+// photographed (uGlow follows the scene's lights-on fade) plus a little live light.
+const uniforms = {
+  uGlow: { value: 0 },
+  uBlink: { value: 0 },
+  uBrow: { value: 0 },
+};
 
-const FACE_COLOR = /* glsl */ `
-vec3 skin = vec3(.70, .37, .265);
-vec3 hair = vec3(.013, .010, .010) * (.6 + noise(vP * vec3(40., 12., 40.)));
-float ax = abs(vP.x), n = (noise(vP * 9.) - .5) * .08 + (noise(vP * 40.) - .5) * .05;
-float line = mix(1., .3, smoothstep(.5, 1., ax)) - smoothstep(.35, -.15, vP.z) * 1.05;
-float scalp = smoothstep(-.06, .06, vP.y - line + n);
-float side = smoothstep(-.02, .14, vP.z + n) * smoothstep(.62, .2, vP.z + n) * smoothstep(-1., -.6, vP.y) * step(vP.y, .5) * smoothstep(.7, .8, ax);
-float beard = smoothstep(-.55, -.95, vP.y - (ax - .5) * .5 + n) * smoothstep(-1.55, -1.4, vP.y) * smoothstep(-.05, .3, vP.z);
-float ear = smoothstep(1., 1.07, ax) * smoothstep(.3, .22, vP.y) * step(-.56, vP.y) * smoothstep(.16, .06, vP.z);
-float dark = max(scalp, max(side * .7, beard * (.55 + .4 * noise(vP * 50.)))) * (1. - ear);
-vec3 base = mix(skin, hair, clamp(dark, 0., 1.));
-vec2 at = vP.xy;
-at.y -= uBrow * smoothstep(.02, .16, vP.y) * smoothstep(.75, .3, vP.y);
-vec4 photo = texture2D(uFace, vec2((at.x * 100. + 140.) / 280., 1. - (177. - at.y * 100.) / 350.));
-vec2 eye = vec2(vP.x - (vP.x < 0. ? -.475 : .435), vP.y + .025) / vec2(.21, .085);
-float open = mix(1.1, -.6, uBlink), above = eye.y - eye.x * eye.x * .45 - open;
-float lid = smoothstep(1.1, .7, dot(eye, eye)) * smoothstep(-.12, .04, above) * smoothstep(0., .1, uBlink);
-photo.rgb = mix(photo.rgb, skin * vec3(.62, .56, .54) * mix(.12, 1., smoothstep(.02, .3, above)), lid);
-diffuseColor.rgb = mix(base, photo.rgb, photo.a * smoothstep(.3, .66, vN.z) * step(0., vP.z));`;
+// p is the position in portrait pixels; eyelid curves were measured there.
+const FACE_MAP = /* glsl */ `
+vec2 p = vec2(404. + vFace.x * 100., 265. - vFace.y * 100.);
+float k = 1. / 310.;
+vec2 at = vMapUv;
+at.y += uBrow * k * smoothstep(262., 246., p.y) * smoothstep(195., 232., p.y);
+vec3 skin = texture2D(map, at).rgb;
+bool l = p.x < 402.;
+float t = clamp(l ? (p.x - 334.5) / 45. : (p.x - 424.) / 47.5, 0., 1.);
+float corner = l ? mix(272., 269.5, t) : mix(268.5, 270.3, t), arc = pow(4. * t * (1. - t), .8);
+float upper = corner - (l ? 10. : 11.) * arc, lower = corner + (l ? 3.2 : 2.2) * arc;
+float edge = mix(upper - .5, lower, uBlink), shut = smoothstep(0., .12, uBlink) * smoothstep(0., .06, t) * smoothstep(1., .94, t) * step(.1, vFace.z);
+// The lid is the skin between crease and brow, drawn down over the eye.
+float from = l ? mix(255., 254., t) : mix(251.5, 251.5, t), s = clamp((p.y - upper + 5.) / (edge - upper + 5.), 0., 1.);
+vec3 lid = texture2D(map, vMapUv + vec2(0., (from + s * 2.2 - p.y) * k)).rgb;
+lid *= mix(1., .84, smoothstep(.0, 1., s)) * (1. - .16 * exp(-pow((p.y - mix(upper, edge, .25)) / 1.1, 2.)));
+float inLid = smoothstep(upper - 5., upper - 1.5, p.y) * smoothstep(edge + .5, edge - .5, p.y);
+skin = mix(skin, lid, inLid * shut);
+float lash = exp(-pow((p.y - edge) / mix(1., 1.5, t * (1. - t) * 4.), 2.));
+skin = mix(skin, vec3(.018, .012, .012), lash * .88 * shut);
+diffuseColor.rgb = skin;`;
 
-function faceMaterial(face: THREE.Texture) {
-  face.colorSpace = THREE.SRGBColorSpace;
-  face.anisotropy = 8;
-  const uniforms = { uFace: { value: face }, uBlink: { value: 0 }, uBrow: { value: 0 } };
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.62 });
+function photoMaterial(options: THREE.MeshStandardMaterialParameters, face = false) {
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.7, toneMapped: false, ...options });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vP; varying vec3 vN; uniform float uSize;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = position * uSize; vN = normal;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FACE_PARS}`)
-      .replace("#include <color_fragment>", FACE_COLOR)
-      // Short hair scatters light: without this the scalp shines like plastic.
-      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-        float matte = mix(1., .4, clamp(dark, 0., 1.));
-        reflectedLight.directSpecular *= matte; reflectedLight.indirectSpecular *= matte;`);
+      .replace("#include <common>", "#include <common>\nuniform float uGlow, uBlink, uBrow; varying vec3 vFace;")
+      .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance += diffuseColor.rgb * uGlow; diffuseColor.rgb *= .3;")
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= .25; reflectedLight.indirectSpecular *= .25;");
+    if (face) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", FACE_MAP);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vFace; uniform float uSize;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFace = position * uSize;");
   };
-  return { material, uniforms };
+  material.customProgramCacheKey = () => (face ? "me-face" : "me-skin");
+  return material;
+}
+
+// Neck skin, with the soft shadow the jaw casts on it in the portrait.
+function neckTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext("2d")!;
+  const down = c.createLinearGradient(0, 0, 0, 128);
+  [[0.18, "#7d4f38"], [0.31, "#a8704f"], [0.43, "#c98d69"], [0.6, "#d29872"]].forEach(([at, color]) => down.addColorStop(at as number, color as string));
+  c.fillStyle = down;
+  c.fillRect(0, 0, 128, 128);
+  const round = c.createLinearGradient(0, 0, 128, 0);
+  [[0, 0.6], [0.3, 0.42], [0.42, 0.06], [0.56, 0], [0.68, 0.3], [0.75, 0.5], [1, 0.6]].forEach(([at, a]) => round.addColorStop(at, `rgba(60,28,16,${a})`));
+  c.fillStyle = round;
+  c.fillRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 // Jacket front, shirt and tie, drawn flat and projected onto the torso.
@@ -160,16 +175,26 @@ export function dressCharacter(
   const cloth = (color: string, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
 
   const headMesh = part("head");
-  const { material, uniforms } = faceMaterial(face);
+  face.colorSpace = THREE.SRGBColorSpace;
+  face.flipY = false;
+  face.wrapS = THREE.RepeatWrapping;
+  face.anisotropy = 8;
   Object.assign(uniforms, { uSize: { value: headMesh.scale.x } });
-  headMesh.material = material;
+  headMesh.material = photoMaterial({ map: face }, true);
   const brow = bones.find((bone) => bone.name === "eyebrow_L");
   const browRest = brow?.position.y ?? 0;
-  headMesh.onBeforeRender = () => {
+  headMesh.onBeforeRender = (_renderer, scene) => {
+    uniforms.uGlow.value = (0.8 * (scene as THREE.Scene).environmentIntensity) / 0.64;
     uniforms.uBlink.value = original.morphTargetInfluences?.[2] ?? 0;
-    if (brow) uniforms.uBrow.value = THREE.MathUtils.clamp((brow.position.y - browRest) * 1.2, -0.1, 0.1);
+    if (brow) uniforms.uBrow.value = THREE.MathUtils.clamp((brow.position.y - browRest) * 60, -4, 4);
   };
   attach("spine006", headMesh, HEAD_POSITION, HEAD_SCALE);
+  const skins = { earL: face, earR: face, neck: neckTexture() };
+  for (const [name, map] of Object.entries(skins)) {
+    const mesh = part(name);
+    mesh.material = photoMaterial({ map });
+    attach("spine006", mesh, HEAD_POSITION, HEAD_SCALE);
+  }
 
   const collar = part("collar");
   const knot = part("knot");
