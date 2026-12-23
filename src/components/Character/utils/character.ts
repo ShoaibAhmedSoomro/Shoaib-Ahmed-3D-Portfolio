@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DRACOLoader, GLTF, GLTFLoader } from "three-stdlib";
 import { setCharTimeline, setAllTimeline } from "../../../utils/GsapScroll";
+import { dressCharacter, loadHead } from "./dressCharacter";
 
 const setCharacter = (
   renderer: THREE.WebGLRenderer,
@@ -14,10 +15,14 @@ const setCharacter = (
 
   const loadCharacter = () =>
     new Promise<GLTF | null>((resolve, reject) => {
+      const headLoad = loadHead(loader).catch(() => null);
       loader.load(
         "/models/character.glb",
         async (gltf) => {
           const character = gltf.scene;
+          const head = await headLoad;
+          // Without the head files the character still loads, in its original look.
+          if (head) dressCharacter(character, head);
 
           // compileAsync is an optional perf optimization. It throws on some
           // material configurations in three@0.168; swallow and continue so we
