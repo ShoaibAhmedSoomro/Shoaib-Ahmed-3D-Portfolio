@@ -11,12 +11,12 @@ export interface Project {
 export const projects: Project[] = [
   {
     id: "01",
-    title: "RealEstateApp AE",
-    category: "Real Estate Platform · AI · CRM",
-    tools: "Angular 17, TypeScript, AI Agent, WhatsApp Automation, CRM, Leasing",
+    title: "Runqora",
+    category: "Developer Tool · Desktop App",
+    tools: "Rust: Apache, PHP and MariaDB in one clean window",
     image: "/images/placeholder.webp",
-    alt: "RealEstateApp AE: property management platform",
-    link: "https://github.com/ShoaibAhmedSoomro/RealEstateApp-AE",
+    alt: "Runqora: local web stack app",
+    link: "https://github.com/ShoaibAhmedSoomro/runqora",
   },
   {
     id: "02",
@@ -29,12 +29,12 @@ export const projects: Project[] = [
   },
   {
     id: "03",
-    title: "ASICO WhatsApp Bot",
-    category: "CRM & Automation",
-    tools: "Node.js, Express, MySQL, Socket.IO, WhatsApp API",
+    title: "ShoaibNLP",
+    category: "AI Agent · Any Model",
+    tools: "React 19, Express 5, Vite: chat, tools, image, audio, video and 3D",
     image: "/images/placeholder.webp",
-    alt: "ASICO WhatsApp Bot",
-    link: "https://github.com/ShoaibAhmedSoomro/asico-whatsapp-bot",
+    alt: "ShoaibNLP: AI agent for any model provider",
+    link: "https://github.com/ShoaibAhmedSoomro/ShoaibNLP",
   },
   {
     id: "04",
@@ -56,12 +56,12 @@ export const projects: Project[] = [
   },
   {
     id: "06",
-    title: "Social Media Post Scheduler",
-    category: "SaaS · Productivity",
-    tools: "JavaScript: plan and publish content across all social channels",
+    title: "Odoo Connector",
+    category: "Integration · Real Estate",
+    tools: "Python, Odoo 18: connects Odoo to RealEstateApp with one pairing code",
     image: "/images/placeholder.webp",
-    alt: "Social Media Post Scheduler",
-    link: "https://github.com/ShoaibAhmedSoomro/Social-Media-Post-Scheduler",
+    alt: "Odoo Connector for RealEstateApp",
+    link: "https://github.com/ShoaibAhmedSoomro/realestateapp-odoo-connector",
   },
   {
     id: "07",
