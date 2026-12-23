@@ -75,6 +75,8 @@ export function setCharTimeline(
   const neckBone = character?.getObjectByName("spine005");
   if (window.innerWidth > 1024) {
     if (character) {
+      // GSAP only guesses the CSS translateX(-50%); the guess fails if the scrollbar changes the width during load.
+      gsap.set(".character-model", { xPercent: -50, x: 0 });
       tl1
         .fromTo(character.rotation, { y: 0 }, { y: 0.7, duration: 1 }, 0)
         .to(camera.position, { z: 22 }, 0)

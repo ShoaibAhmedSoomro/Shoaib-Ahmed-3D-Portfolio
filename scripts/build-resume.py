@@ -54,11 +54,11 @@ def proj(name, stack, points):
 
 HTML = f"""
 <h1>Shoaib Ahmed</h1>
-<p class='role'>IT Infrastructure Engineer and Full-Stack Developer</p>
+<p class='role'>AI &amp; Full-Stack Developer</p>
 <p class='contact'>soomro.shoaibahmed@gmail.com | linkedin.com/in/shoaibaofficial | github.com/ShoaibAhmedSoomro | shoaibahmedsoomro.eu.cc<br/>Sindh, Pakistan. Open to remote work and relocation.</p>
 
 <h2>Summary</h2>
-<p>IT infrastructure engineer with {years} years in IT. I keep servers and cloud systems running on Google Cloud and Linux, manage Microsoft 365 security settings, and build the Node.js, React and Python web apps that run on them. Based in Pakistan, working remotely for a real estate company in Dubai.</p>
+<p>AI and full-stack developer with {years} years in IT. I build AI agents, WhatsApp and voice automation, and web apps with Node.js, React and Python, and I look after the Linux and cloud servers they run on. Based in Pakistan, working remotely for a real estate company in Dubai.</p>
 
 <h2>Skills</h2>
 <p><span class='k'>Infrastructure:</span> Linux, Google Cloud (Compute Engine, Load Balancing), Microsoft 365, server monitoring, CI/CD, PM2</p>
