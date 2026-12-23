@@ -39,6 +39,13 @@
   position: relative;
   display: none;
 }
+/* The character's scroll animation reveals the cards; without it, just show them. */
+.no-character .what-box-in {
+  display: flex !important;
+}
+.no-character .character-rim {
+  display: none;
+}
 /* Cards share the column with flex-grow, so an expanded card always gets
    room for all of its content instead of being clipped by a fixed height. */
 .what-content {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "../../styles/Loading.css";
 import { useLoading } from "../../context/LoadingProvider";
 import Logo from "./Logo";
+import { getSmoother } from "../../utils/smootherRegistry";
 
 import Marquee from "react-fast-marquee";
 
@@ -35,6 +36,13 @@ const Loading = ({ percent }: { percent: number }) => {
         module.initialFX?.();
         setIsLoading(false);
       }, 900);
+    }).catch(() => {
+      // Only the entrance animation is missing: show the page without it.
+      if (cancelled) return;
+      document.body.style.overflowY = "auto";
+      getSmoother()?.paused(false);
+      document.querySelector("main")?.classList.add("main-active");
+      setIsLoading(false);
     });
     return () => {
       cancelled = true;

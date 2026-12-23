@@ -11,6 +11,7 @@ import Work from "./sections/Work";
 import Process from "./sections/Process";
 import Credentials from "./sections/Credentials";
 import Cta from "./sections/Cta";
+import ErrorBoundary from "./ui/ErrorBoundary";
 import setSplitText from "../utils/splitText";
 
 const TechStack = lazy(() => import("./sections/TechStack"));
@@ -48,9 +49,11 @@ const MainContainer = ({ children }: PropsWithChildren) => {
             <Process />
             <Credentials />
             <Work />
-            <Suspense fallback={<div>Loading....</div>}>
-              <TechStack />
-            </Suspense>
+            <ErrorBoundary fallback={null}>
+              <Suspense fallback={<div>Loading....</div>}>
+                <TechStack />
+              </Suspense>
+            </ErrorBoundary>
             <Cta />
             <Contact />
           </div>

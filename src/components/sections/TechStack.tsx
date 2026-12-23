@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { Component, useRef, useMemo, useState, useEffect, type ReactNode } from "react";
+import { useRef, useMemo, useState, useEffect } from "react";
+import ErrorBoundary from "../ui/ErrorBoundary";
 import { useLoading } from "../../context/LoadingProvider";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { IconType } from "react-icons";
@@ -69,17 +70,6 @@ function makeTexture({ Icon, label, color }: (typeof techs)[number]) {
     img.onerror = reject;
     img.src = url;
   });
-}
-
-/** A failed asset (HDR, WASM, WebGL) must never take the whole page down. */
-class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
 }
 
 const sphereGeometry = new THREE.SphereGeometry(1, 28, 28);
@@ -248,7 +238,7 @@ const TechStack = () => {
     <div className="techstack" ref={containerRef}>
       <h2>My tech stack</h2>
       {shouldMount && materials.length > 0 && (
-        <CanvasBoundary>
+        <ErrorBoundary fallback={null}>
         <Canvas
           shadows
           frameloop={isActive ? "always" : "demand"}
@@ -288,7 +278,7 @@ const TechStack = () => {
             <N8AO color="#0f002c" aoRadius={2} intensity={1.15} />
           </EffectComposer>
         </Canvas>
-        </CanvasBoundary>
+        </ErrorBoundary>
       )}
     </div>
   );

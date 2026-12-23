@@ -153,6 +153,7 @@ const Scene = () => {
       // Always finish the progress bar, even if loading or setup failed,
       // so the user is never stuck at the splash screen.
       .then((animations) => {
+        if (!animations) document.body.classList.add("no-character");
         progress.loaded().then(() => {
           setTimeout(
             () => {
