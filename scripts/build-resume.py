@@ -8,6 +8,7 @@ import json
 import shutil
 import tempfile
 from datetime import date
+from html import escape
 from pathlib import Path
 
 import pymupdf
@@ -44,7 +45,7 @@ def li(items):
 
 def job(e):
     return (f"<table><tr><td class='org'>{e['company']}</td><td class='r'>{e['place']}</td></tr>"
-            f"<tr><td class='title'>{e['role']}</td><td class='r'>{e['dates']}</td></tr></table>"
+            f"<tr><td class='title'>{escape(e['role'])}</td><td class='r'>{e['dates']}</td></tr></table>"
             + li(e["points"]))
 
 
