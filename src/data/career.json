@@ -7,11 +7,11 @@
       "place": "Dubai, UAE (Remote)",
       "period": "NOW",
       "dates": "Oct 2024 to Present",
-      "summary": "Keep company servers and cloud systems online on Google Cloud and Linux, and build the internal web tools that run on them.",
+      "summary": "Build the company's internal web tools, and look after the Google Cloud and Linux servers they run on.",
       "points": [
-        "Kept company web apps online on Google Cloud and Linux by using Compute Engine load balancing and PM2 process management.",
         "Built 2 internal tools: a WhatsApp Business CRM (Node.js, MySQL, live inbox, WhatsApp Cloud API) and an English and Arabic email signature generator.",
         "Added AI-assisted replies to the CRM with OpenAI and Gemini APIs while keeping responses fast and reliable.",
+        "Kept company web apps online on Google Cloud and Linux by using Compute Engine load balancing and PM2 process management.",
         "Manage Microsoft 365 compliance and threat-protection settings, backed by Microsoft 365 security training."
       ]
     },
