@@ -1,5 +1,8 @@
 import * as THREE from "three";
 
+/** Where the logo wall stands in the server room. */
+export const WALL_Z = -300;
+
 // One number, t, drives everything: camera, clock, sky. t = 4 means "section 4 fills the screen".
 // The order must match the [data-shot] sections in the page.
 export const CAREER = 4;
@@ -10,7 +13,7 @@ export const CONTACT = 18;
 /** From here the sky is bright and the page switches to dark ink. */
 export const DAY = 16.5;
 
-export type SetName = "room" | "hall" | "farm";
+export type SetName = "room" | "editor" | "hall" | "city";
 type V3 = [number, number, number];
 interface Key {
   t: number;
@@ -22,9 +25,11 @@ interface Key {
 }
 
 export const side = (i: number) => (i % 2 ? -1 : 1);
-export const turbineAt = (i: number): V3 => [side(i) * 78, 0, -420 - i * 300];
-export const screenAt = (j: number): V3 => [side(j) * 47, 27, -2420 - j * 150];
-export const SKY_CENTRE = new THREE.Vector3(0, 560, -2560);
+/** Height of the office above the street. */
+export const FLOOR = 150;
+export const commitAt = (i: number): V3 => [side(i) * 16, 74 + i * 7, -330 - i * 270];
+export const screenAt = (j: number): V3 => [side(j) * 42, 74, -2560 - j * 170];
+export const HUB = new THREE.Vector3(0, 560, -2700);
 
 const k = (t: number, pos: V3, look: V3, fov = 40, shift = 0): Key => ({ t, pos, look, fov, shift });
 
@@ -36,40 +41,43 @@ const sets: { set: SetName; keys: Key[] }[] = [
       k(0.5, [11, 14.6, 17], [0, 12.2, 0], 32, 0.4),
       k(1, [21, 16.5, 11], [0, 10.6, 1], 34, 0.42),
       k(1.28, [9.5, 16.2, -7.5], [0, 12, 4], 36, 0),
-      k(1.5, [0, 11.75, 3], [0, 11.7, 5], 34, 0),
+      k(1.5, [0, 11.71, 2.75], [0, 11.71, 5], 60, 0),
     ],
+  },
+  {
+    set: "editor",
+    keys: [k(1.5, [0, 0, 21.5], [0, 0, 0], 40), k(2, [3, 1, 52], [0.6, -1.6, 0], 40, 0.4), k(2.5, [6, 9, 92], [0, 0, 0], 40, 0.2)],
   },
   {
     set: "hall",
     keys: [
-      k(1.5, [0, 12, 30], [0, 11.5, -120], 62),
-      k(2, [2.5, 11, -110], [-3, 10.5, -260], 50),
-      k(3, [-2.5, 10, -330], [3, 11, -480], 50),
-      k(3.5, [0, 11, -700], [0, 11, -820], 66),
+      k(2.5, [0, 12, -120], [0, 12, -300], 60),
+      k(3, [2, 12.6, WALL_Z + 40], [0, 12, WALL_Z], 44, 0.4),
+      k(3.5, [0, 13, WALL_Z - 60], [0, 12.5, WALL_Z - 200], 60),
     ],
   },
   {
-    set: "farm",
+    set: "city",
     keys: [
-      k(3.5, [0, 12, -40], [0, 70, -420], 52),
+      k(3.5, [0, 190, 160], [0, 90, -300], 50),
       ...[0, 1, 2, 3, 4].map((i) => {
-        const [x, , z] = turbineAt(i);
-        return k(CAREER + i, [-side(i) * 14, 44 + i * 9, z + 235], [x * 0.5, 96, z], 42, side(i) * 0.24);
+        const [x, y, z] = commitAt(i);
+        return k(CAREER + i, [x - side(i) * 12, y + 34, z + 128], [x, y + 17, z], 40, side(i) * 0.4);
       }),
-      k(8.5, [0, 150, -1700], [0, 330, -2100], 46),
-      k(STACK, [0, 200, -1860], SKY_CENTRE.toArray() as V3, 44, 0.36),
-      k(9.5, [0, 96, -2130], [0, 40, -2500], 46),
+      k(8.5, [0, 190, -1720], [0, 330, -2200], 46),
+      k(STACK, [0, 470, -1960], HUB.toArray() as V3, 40, 0.38),
+      k(9.5, [0, 170, -2300], [0, 90, -2600], 46),
       ...[0, 1, 2, 3, 4, 5, 6].map((j) => {
         const [x, y, z] = screenAt(j);
-        return k(WORK + j, [-side(j) * 5, 25, z + 112], [x * 0.55, y - 2, z], 42, side(j) * 0.14);
+        return k(WORK + j, [-side(j) * 5, y + 4, z + 112], [x * 0.55, y - 2, z], 42, side(j) * 0.16);
       }),
-      k(CREDENTIALS, [0, 34, -3420], [0, 66, -4300], 46),
-      k(17.5, [0, 70, -3700], [0, 90, -4600], 40),
+      k(CREDENTIALS, [0, 150, -3560], [0, 150, -4600], 46),
+      k(17.5, [0, 185, -3760], [0, 170, -4800], 42),
     ],
   },
   {
     set: "room",
-    keys: [k(17.5, [0, 24, 175], [0, 17, 0], 34, 0.3), k(CONTACT, [0, 14.4, 46], [0, 11.6, 0], 30, 0.36)],
+    keys: [k(17.5, [0, 15.6, 37], [0, 12.6, 0], 34, 0.36), k(CONTACT, [0, 14.2, 27], [0, 11.2, 0], 30, 0.38)],
   },
 ];
 
@@ -79,7 +87,7 @@ const curves = sets.map(({ keys }) => ({
 }));
 
 /** Where the picture cuts from one set to the next. */
-export const CUTS = [1.5, 3.5, 17.5];
+export const CUTS = [1.5, 2.5, 3.5, 17.5];
 
 export interface Shot {
   set: SetName;

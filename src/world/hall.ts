@@ -1,32 +1,26 @@
 import * as THREE from "three";
 import { sky } from "./sky";
+import { backend } from "../data/stack";
+import { tile } from "./draw";
+import { WALL_Z } from "./shots";
 
-const [PITCH, ROWS, DEPTH] = [13, 74, 12];
+const { smoothstep } = THREE.MathUtils;
+const [PITCH, ROWS, DEPTH] = [12, 80, 14];
 
-type Shape = [x: number, y: number, w: number, h: number, color: string];
-const [INK, SOFT, ACCENT] = ["#dff3f2", "rgba(150,215,222,.4)", "#ff7a4d"];
-const PAGE: Shape[][] = [
-  [[0, 0, 1024, 640, "rgba(8,32,40,.92)"], [0, 0, 1024, 6, "#8fe3f0"]],
-  [[44, 40, 120, 22, INK], [640, 44, 90, 14, SOFT], [756, 44, 90, 14, SOFT], [872, 34, 108, 34, SOFT]],
-  [[44, 130, 470, 46, INK], [44, 192, 360, 46, INK], [44, 262, 420, 14, SOFT], [44, 288, 380, 14, SOFT], [600, 120, 380, 230, SOFT]],
-  [[44, 420, 296, 170, SOFT], [364, 420, 296, 170, SOFT], [684, 420, 296, 170, SOFT]],
-  [[44, 326, 170, 48, ACCENT], [64, 546, 120, 14, INK], [384, 546, 160, 14, INK], [704, 546, 90, 14, INK]],
-];
-
-/** The server hall behind the screen: racks to the vanishing point, mirrored in a polished floor. */
+/** The server room: racks to the vanishing point, mirrored in a polished floor. */
 export function createHall() {
   const group = new THREE.Group();
   const m = new THREE.Matrix4();
   const racks = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(DEPTH, 24, PITCH - 1),
+    new THREE.BoxGeometry(DEPTH, 24, PITCH),
     new THREE.ShaderMaterial({
       uniforms: { uTime: sky.uTime },
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
-        varying vec3 vPos, vNormal2; varying float vDist, vMirror, vId;
+        varying vec3 vPos, vSide; varying float vDist, vMirror; flat varying float vId;
         void main() {
-          vPos = position; vNormal2 = normal;
-          vId = float(gl_InstanceID);
+          vPos = position; vSide = normal;
+          vId = float(gl_InstanceID / 4);
           vec4 w = instanceMatrix * vec4(position, 1.);
           vMirror = step(w.y, 0.);
           vec4 mv = modelViewMatrix * w;
@@ -35,76 +29,100 @@ export function createHall() {
         }`,
       fragmentShader: /* glsl */ `
         uniform float uTime;
-        varying vec3 vPos, vNormal2; varying float vDist, vMirror, vId;
+        varying vec3 vPos, vSide; varying float vDist, vMirror; flat varying float vId;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        // A soft-edged box that fades out instead of shimmering when it gets smaller than a pixel.
+        float box(vec2 p, vec2 a, vec2 b) {
+          vec2 e = fwidth(p) + .003;
+          vec2 s = smoothstep(a - e, a + e, p) * smoothstep(b + e, b - e, p);
+          return s.x * s.y;
+        }
         void main() {
-          float aisle = step(.5, abs(vNormal2.x));
-          vec3 c = vec3(.008, .016, .02);
-          vec2 p = vec2(vPos.z + 6., vPos.y + 12.); // 12 wide, 24 high
-          vec2 cell = floor(p / vec2(.5, 1.)), f = fract(p / vec2(.5, 1.));
-          float frame = step(.6, p.x) * step(p.x, 11.4) * step(.8, p.y) * step(p.y, 23.2);
-          float slot = smoothstep(.04, .12, f.y) * smoothstep(1., .9, f.y);
-          c += vec3(.016, .034, .04) * slot * frame * aisle;
-          float seed = hash(cell + vId * 17.);
-          float on = step(.82, seed) * step(.35, fract(seed * 91. + uTime * (.15 + seed * 1.6)));
-          float led = smoothstep(.34, .1, length((f - .5) * vec2(1., 1.6)));
-          vec3 tint = mix(vec3(.25, .95, 1.), vec3(1., .3, .14), step(.985, seed));
-          c += tint * led * on * frame * aisle * 1.25;
-          // A pulse of traffic runs down the aisle now and then.
-          float z = vId * ${PITCH.toFixed(1)} * .5 + vPos.z, wave = fract(uTime * .11) * 1100.;
-          c += vec3(.05, .3, .36) * exp(-abs(z - wave) * .05) * slot * frame * aisle;
-          c *= mix(1., .3, vMirror) * exp(-vDist * .0042);
-          c += vec3(.012, .05, .06) * (1. - exp(-vDist * .0022));
+          float aisle = step(.5, abs(vSide.x));
+          float up = mix(vPos.y, -vPos.y, vMirror);
+          vec2 p = vec2(vPos.z + 6., up + 12.); // 12 wide, 24 high
+          vec3 c = vec3(.006, .011, .014);
+          // Door frame, then 20 servers, each one unit high.
+          float door = box(p, vec2(.5, .9), vec2(11.5, 23.1));
+          c = mix(c, vec3(.018, .03, .036), door);
+          float unit = floor((p.y - 1.5) / 1.05);
+          vec2 u = vec2(p.x - 1., fract((p.y - 1.5) / 1.05));
+          float inside = step(0., unit) * step(unit, 19.);
+          float seed = hash(vec2(unit, vId));
+          float server = box(u, vec2(0., .08), vec2(10., .92)) * inside;
+          c = mix(c, vec3(.045, .068, .076) * (.75 + seed * .5), server);
+          // Drive bays on most servers, an air grille on the rest.
+          vec2 bay = vec2(fract((u.x - .5) / .82), u.y);
+          float row = box(u, vec2(.5, .0), vec2(7.05, 1.));
+          float drives = box(bay, vec2(.07, .2), vec2(.93, .8)) * row * inside;
+          float grille = step(.5, fract(u.x * 6.)) * box(u, vec2(.5, .25), vec2(7.05, .75)) * inside;
+          c = mix(c, vec3(.014, .022, .026), mix(grille * .8, drives, step(.3, seed)));
+          // Small status lights at the right of every server.
+          for (int i = 0; i < 3; i++) {
+            float k = hash(vec2(unit * 7. + float(i), vId + 3.));
+            float on = i == 0 ? 1. : step(.45, fract(k * 31. + uTime * (.3 + k * 2.)));
+            float led = box(u, vec2(7.9 + float(i) * .62, .4), vec2(8.2 + float(i) * .62, .62)) * inside;
+            vec3 tint = i == 0 ? vec3(.2, .95, .55) : vec3(.3, .85, 1.);
+            c += tint * led * (.12 + on * .95) * step(.12, seed);
+          }
+          c *= mix(.35, 1., aisle);
+          float z = vId * ${PITCH.toFixed(1)} - vPos.z, wave = fract(uTime * .1) * 1100.;
+          c += vec3(.03, .16, .19) * exp(-abs(z - wave) * .06) * server * aisle; // a pulse of traffic
+          c *= mix(1., .28, vMirror) * exp(-vDist * .0035);
+          c += vec3(.010, .034, .041) * (1. - exp(-vDist * .0024));
           gl_FragColor = vec4(c, 1.);
           #include <colorspace_fragment>
         }`,
     }),
     ROWS * 4
   );
-  const tubes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.2, 9), new THREE.MeshBasicMaterial({ color: "#bfeef2", fog: false }), ROWS * 2);
+  const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(7, 0.25, 1.1), new THREE.MeshBasicMaterial({ color: "#8fb6b8", fog: false }), ROWS);
   for (let i = 0; i < ROWS; i++) {
     const z = 20 - i * PITCH;
-    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([x, y], s) => racks.setMatrixAt(i * 4 + s, m.makeTranslation(x * 17, y * 12.2, z)));
-    tubes.setMatrixAt(i * 2, m.makeTranslation(0, 26, z));
-    tubes.setMatrixAt(i * 2 + 1, m.makeTranslation(0, -26, z));
-    tubes.setColorAt(i * 2, new THREE.Color(1, 1, 1));
-    tubes.setColorAt(i * 2 + 1, new THREE.Color(0.18, 0.2, 0.2));
+    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([x, y], s) => racks.setMatrixAt(i * 4 + s, m.makeTranslation(x * 23, y * 12.1, z)));
+    lights.setMatrixAt(i, m.makeTranslation(0, 25.6, z * 2));
   }
-  racks.frustumCulled = tubes.frustumCulled = false;
-  group.add(racks, tubes);
-
-  // A web page in layers. They sit apart in the aisle and close up into one page as the camera arrives.
-  const page = new THREE.Group();
-  page.position.set(4.2, 11, -131);
-  page.rotation.y = -0.42;
-  const layers = PAGE.map((shapes) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1024;
-    canvas.height = 640;
-    const c = canvas.getContext("2d")!;
-    for (const [x, y, w, h, color] of shapes) {
-      c.fillStyle = color;
-      c.beginPath();
-      c.roundRect(x, y, w, h, 10);
-      c.fill();
-    }
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(13, 8.1),
-      new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false })
-    );
-    page.add(mesh);
+  racks.frustumCulled = lights.frustumCulled = false;
+  const plane = (color: string, y: number, opacity: number) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(34, 1200), new THREE.MeshBasicMaterial({ color, fog: false, transparent: opacity < 1, opacity, side: THREE.DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(0, y, -560);
     return mesh;
+  };
+  group.add(racks, lights, plane("#0b171c", 26, 1), plane("#0c1c22", -0.02, 0.82));
+
+  // The backend tools as one wired-up system: three rows, joined where they stand next to each other.
+  const wall = new THREE.Group();
+  wall.position.set(0, 12, WALL_Z);
+  const spots = backend.map((_, i) => {
+    const row = Math.floor(i / 3);
+    const inRow = Math.min(3, backend.length - row * 3);
+    return new THREE.Vector3(((i % 3) - (inRow - 1) / 2) * 6.6, (1 - row) * 6.6, 0);
   });
-  group.add(page);
+  const wire: THREE.Vector3[] = [];
+  spots.forEach((a, i) => spots.forEach((b, j) => j > i && a.distanceTo(b) < 7.6 && wire.push(a, b)));
+  const wires = new THREE.Group();
+  for (let i = 0; i < wire.length; i += 2) {
+    const along = wire[i + 1].clone().sub(wire[i]);
+    const rod = new THREE.Mesh(new THREE.BoxGeometry(along.length(), 0.14, 0.14), new THREE.MeshBasicMaterial({ color: "#5fd0de", fog: false, transparent: true }));
+    rod.position.copy(wire[i]).addScaledVector(along, 0.5).setZ(-0.4);
+    rod.rotation.z = Math.atan2(along.y, along.x);
+    wires.add(rod);
+  }
+  const logos = backend.map((name, i) => {
+    const logo = tile(name);
+    logo.position.copy(spots[i]);
+    wall.add(logo);
+    return logo;
+  });
+  wall.add(wires);
+  group.add(wall);
+
   const update = (t: number) => {
-    const open = 0.35 + 2.4 * THREE.MathUtils.smoothstep(Math.abs(t - 2), 0.05, 0.45);
-    page.visible = t > 1.4 && t < 2.6;
-    layers.forEach((layer, i) => {
-      layer.position.z = i * open;
-      layer.material.opacity = 1 - THREE.MathUtils.smoothstep(t, 2.12, 2.4);
-    });
+    const shown = smoothstep(t, 2.6, 2.95) * (1 - smoothstep(t, 3.1, 3.32));
+    wall.visible = shown > 0.01;
+    logos.forEach((logo, i) => logo.scale.setScalar(Math.max(0.001, smoothstep(shown, i * 0.07, 0.5 + i * 0.07))));
+    wires.children.forEach((rod) => (((rod as THREE.Mesh).material as THREE.Material).opacity = smoothstep(shown, 0.6, 1) * 0.8));
   };
   return { group, update };
 }

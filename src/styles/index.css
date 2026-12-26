@@ -27,9 +27,10 @@ ul, ol { list-style: none; }
 .world::before, .world::after {
   --shade: 4 14 20;
   content: ""; position: absolute; inset: 0; z-index: 1; opacity: var(--left, 0);
-  background: linear-gradient(90deg, rgb(var(--shade) / 0.72), rgb(var(--shade) / 0.5) 28%, transparent 58%);
+  background: rgb(var(--shade) / 0.66); backdrop-filter: blur(9px);
+  mask-image: linear-gradient(90deg, #000 32%, transparent 52%);
 }
-.world::after { opacity: var(--right, 0); rotate: y 180deg; }
+.world::after { opacity: var(--right, 0); mask-image: linear-gradient(-90deg, #000 42%, transparent 52%); }
 [data-day] .world::before { --shade: 255 222 188; }
 
 .skip { position: fixed; top: 0; left: var(--edge); z-index: 3; padding: 0.75rem 1rem; background: var(--light); color: var(--ink); translate: 0 -110%; }
@@ -99,11 +100,11 @@ h3 { font-size: clamp(1.75rem, 2.9vw, 3rem); line-height: 1.05; }
 .day .button:hover { color: var(--light); }
 .day .where { color: inherit; }
 .shot.tall { gap: 2.5rem; min-height: 170svh; }
-.shot.tall > * { max-width: 62rem; }
-.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2rem; margin-bottom: 14svh; }
+.shot.tall > * { max-width: min(46rem, 41vw); }
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-bottom: 14svh; }
 .steps li { border-top: 2px solid currentColor; padding-top: 1rem; }
 .steps h3 { font-size: 1.35rem; margin-bottom: 0.6rem; letter-spacing: -0.02em; }
-.shot > .papers { width: 100%; max-width: min(46rem, 50vw); }
+.shot > .papers { width: 100%; max-width: min(46rem, 41vw); }
 .papers div { display: flex; justify-content: space-between; gap: 2rem; padding: 0.85rem 0; border-top: 1px solid currentColor; }
 .papers dt { font-weight: 600; }
 .papers dd { text-align: right; }
@@ -111,14 +112,15 @@ footer { width: 100%; margin-top: 1.5rem; font-size: 0.9375rem; font-weight: 500
 footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1.4rem; }
 
 @media (max-width: 820px) {
-  .world::before, .world::after { rotate: none; background: linear-gradient(transparent 40%, rgb(var(--shade) / 0.85) 64%); }
+  .world::before, .world::after { background: rgb(var(--shade) / 0.8); mask-image: linear-gradient(transparent 40%, #000 60%); }
   .bar { gap: 1rem; padding-block: 0.8rem; }
   .bar nav a:nth-child(-n + 2) { display: none; }
   /* The picture sits in the top half, the words under it on a shade of the scene. */
   .shot, .shot.right { justify-content: flex-end; gap: 0.85rem; padding: 5rem var(--edge) 2.5rem; }
   .shot > * { max-width: 100%; }
   .shot > h1 { font-size: 16.5vw; }
-  .shot.tall { min-height: 100svh; }
+  .shot.tall { min-height: 100svh; background: linear-gradient(transparent, rgb(255 222 188 / 0.82) 8rem calc(100% - 6rem), transparent); }
+  .shot.tall > * { max-width: 100%; }
   .steps { grid-template-columns: 1fr 1fr; gap: 1.5rem 1.25rem; margin-bottom: 1rem; }
   .shot > .papers { max-width: 100%; }
   .papers div { flex-direction: column; gap: 0.1rem; }

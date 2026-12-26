@@ -3,7 +3,7 @@ import { careerEntries } from "../data/career";
 import { credentials, process } from "../data/background";
 import { yearsOfExperience } from "../data/profile";
 import { projects } from "../data/projects";
-import { stack } from "../data/stack";
+import { backend, frontend, stack } from "../data/stack";
 import Logo from "./ui/Logo";
 
 const EMAIL = "soomro.shoaibahmed@gmail.com";
@@ -61,18 +61,18 @@ const Page = () => {
         <Shot id="skills">
           <h2 style={at(0)}>Frontend</h2>
           <p className="lead" style={at(1)}>I build web pages and apps that load quickly, work well on phones and are easy to use.</p>
-          <Skills items={["JavaScript", "TypeScript", "React", "Next.js", "Three.js", "GSAP", "Tailwind CSS", "Responsive UI"]} />
+          <Skills items={frontend} />
         </Shot>
 
         <Shot>
           <h2 style={at(0)}>Backend and cloud</h2>
           <p className="lead" style={at(1)}>I build the server side: APIs, databases and hosting. I also set up and look after servers and cloud systems.</p>
-          <Skills items={["Node.js", "Python", "MySQL", "Linux", "Google Cloud", "Microsoft 365", "CI/CD", "REST APIs"]} />
+          <Skills items={backend} />
         </Shot>
 
         {careerEntries.map((job, i) => (
           <Shot key={job.company} id={i ? undefined : "career"} right={swap(i)} className="near">
-            {i === 0 && <h2 style={at(0)} className="small">Career: every turbine is a job</h2>}
+            {i === 0 && <h2 style={at(0)} className="small">Career: one commit per job</h2>}
             <p className="year" style={at(0)}>{job.period}</p>
             <h3 style={at(1)}>{job.role.replace("Full-", "Full-\u2060")}</h3>
             <p className="where" style={at(1)}>{job.company}</p>
@@ -81,8 +81,8 @@ const Page = () => {
         ))}
 
         <Shot id="stack">
-          <h2 style={at(0)}>The tools I steer by</h2>
-          <Skills items={stack.map(([name]) => name)} />
+          <h2 style={at(0)}>The tools I work with</h2>
+          <Skills items={stack} />
         </Shot>
 
         {projects.map((project, j) => (

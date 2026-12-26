@@ -2,15 +2,83 @@ import * as THREE from "three";
 import { gsap } from "gsap";
 import setCharacter from "../components/Character/utils/character";
 import setAnimations from "../components/Character/utils/animationUtils";
+import { LOGO } from "../components/ui/logoPaths";
+import { paint } from "./draw";
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
-/** The desk: a lit deck standing in the water, with Shoaib at work on it. */
+/** The office: Shoaib at his desk, high above the city. */
 export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
   const group = new THREE.Group();
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(54, 1.2, 34), new THREE.MeshStandardMaterial({ color: "#10181c", roughness: 0.6, metalness: 0.4 }));
-  deck.position.y = -0.65;
-  group.add(deck);
+  const matte = (color: string, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
+  const [W, BACK, FRONT, TOP] = [34, -20, 42, 30]; // half width, window, wall behind the camera, ceiling
+  const wall = matte("#1d2a30");
+  const metal = matte("#0d1417", 0.5);
+  // Walls are one-sided, so the camera can stand behind them and still see in.
+  const side = (w: number, h: number, material: THREE.Material, x: number, y: number, z: number, rx: number, ry: number) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, 0);
+    group.add(mesh);
+    return mesh;
+  };
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+  };
+  const [long, middle] = [FRONT - BACK, (FRONT + BACK) / 2];
+  const planks = paint(1024, 1024, (c) => {
+    for (let x = 0; x < 8; x++)
+      for (let y = 0; y < 3; y++) {
+        c.fillStyle = `hsl(24 ${26 + ((x * 5 + y * 3) % 7)}% ${17 + ((x * 7 + y * 5) % 6)}%)`;
+        c.fillRect(x * 128, ((x % 2) * 170 + y * 341) % 1024, 126, 339);
+        c.fillRect(x * 128, ((x % 2) * 170 + y * 341) % 1024 - 1024, 126, 339);
+      }
+  });
+  planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
+  planks.repeat.set(3, 3);
+  side(W * 2, long, new THREE.MeshStandardMaterial({ map: planks, roughness: 0.55 }), 0, 0, middle, -Math.PI / 2, 0);
+  side(W * 2, long, matte("#10181c"), 0, TOP, middle, Math.PI / 2, 0);
+  side(long, TOP, wall, -W, TOP / 2, middle, 0, Math.PI / 2);
+  side(long, TOP, wall, W, TOP / 2, middle, 0, -Math.PI / 2);
+  side(W * 2, TOP, wall, 0, TOP / 2, FRONT, 0, Math.PI);
+  // The window: a sill, a head and slim posts, nothing at eye level.
+  box(W * 2, 1.4, 1, 0, 0.7, BACK, metal);
+  box(W * 2, 1.4, 1, 0, TOP - 0.7, BACK, metal);
+  for (let i = 0; i <= 5; i++) box(0.5, TOP, 0.7, (i / 5 - 0.5) * (W * 2 - 0.5), TOP / 2, BACK, metal);
+
+  // Shelves on the left wall, with the logo lit above them.
+  const oak = matte("#5a3b28", 0.6);
+  const SPINES = ["#e8efec", "#ff7a4d", "#2f6f7e", "#c9a25d", "#1f3d48", "#8fb4b8"].map((color) => matte(color, 0.7));
+  for (const y of [7, 13]) {
+    box(4, 0.5, 26, -W + 2, y, 8, oak);
+    let z = -4;
+    for (let i = 0; z < 19; i++) {
+      const thick = 0.7 + ((i * 37 + y * 3) % 5) * 0.16;
+      const tall = 3 + ((i * 23 + y) % 6) * 0.28;
+      if ((i + y) % 9 < 7) box(2.6, tall, thick - 0.06, -W + 1.9, y + 0.25 + tall / 2, z + thick / 2, SPINES[(i * 5 + y) % SPINES.length]);
+      z += (i + y) % 9 < 7 ? thick : 1.6;
+    }
+  }
+  const sign = new THREE.MeshBasicMaterial({
+    transparent: true, toneMapped: false,
+    map: paint(512, 440, (c) => {
+      c.translate(-58 + 30, -90 + 40);
+      c.strokeStyle = "#bff3f8";
+      c.lineCap = c.lineJoin = "round";
+      c.shadowColor = "#3fc6d8";
+      c.shadowBlur = 34;
+      for (const [width, path] of LOGO) {
+        c.lineWidth = width;
+        c.stroke(new Path2D(path));
+      }
+    }),
+  });
+  side(9.3, 8, sign, -W + 0.15, 21.5, 8, 0, Math.PI / 2);
+  // A long ceiling light over the desk.
+  const tube = new THREE.MeshBasicMaterial({ color: "#000" });
+  box(24, 0.3, 0.7, 0, TOP - 0.4, 2, tube);
 
   const lamp = new THREE.PointLight("#ffb27a", 0, 90, 1.6);
   lamp.position.set(-9, 19, -6);
@@ -21,7 +89,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // Lights stay in the scene at all times: changing how many are on makes three.js rebuild every material.
   scene.add(lamp, key, key.target, monitorLight);
 
-  // Soft boxes for the clothes and desk to reflect: warm from the lamp side, sea-coloured from the other.
+  // Soft boxes for the clothes and desk to reflect: warm from the lamp side, window-coloured from the other.
   const studio = new THREE.Scene();
   studio.background = new THREE.Color("#1a2a30");
   const softBox = (color: string, strength: number, x: number, y: number, z: number, size: number) => {
@@ -44,7 +112,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   let neck: THREE.Object3D | undefined;
   let screenGlow: THREE.MeshStandardMaterial | undefined;
   let monitor: THREE.Object3D | undefined;
-  // What he is working on: a live view of the server hall, which the camera then flies into.
+  // What he is working on: the code editor, live, which the camera then flies into.
   const display = new THREE.WebGLRenderTarget(1024, 548, { type: THREE.HalfFloatType });
 
   const ready = setCharacter(renderer, scene, camera)
@@ -99,6 +167,8 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       screenGlow.opacity = front;
       screenGlow.emissiveIntensity = 2.2 + Math.sin(time * 7) * 0.2 + Math.sin(time * 2.3) * 0.5;
     }
+    tube.color.set("#ffe2c4").multiplyScalar(p);
+    sign.opacity = p;
     scene.environmentIntensity = 0.62 * power.value;
     lamp.intensity = 420 * p;
     key.intensity = 0.7 * p;

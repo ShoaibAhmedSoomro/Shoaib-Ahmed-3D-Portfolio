@@ -8,7 +8,7 @@
 
 🔗 **Repository:** [github.com/ShoaibAhmedSoomro/Shoaib-Ahmed-3D-Portfolio](https://github.com/ShoaibAhmedSoomro/Shoaib-Ahmed-3D-Portfolio)
 
-A portfolio that plays as one night shift. Scrolling moves a camera from my desk at 21:40, through the monitor into a server hall, out over a wind farm (I monitored one from 2020 to 2022) and back to the desk at sunrise.
+A portfolio that plays as one night shift. Scrolling moves a camera from my desk at 21:40, into the code on my monitor, through a server room, over a city where my career runs as a git history, and back to the desk at sunrise.
 
 ![Portfolio preview](public/og-image.png)
 
@@ -20,7 +20,7 @@ A portfolio that plays as one night shift. Scrolling moves a camera from my desk
 |------|---------|
 | `src/world/shots.ts` | The film: camera positions, clock times and cuts, all keyed to one number `t` (section 4 on screen means `t = 4`) |
 | `src/world/World.tsx` | Reads the scroll position, works out `t` and draws one frame |
-| `src/world/{room,hall,farm,stars,sky,water}` | The sets |
+| `src/world/{room,editor,hall,city,sky}` | The sets; `draw.tsx` paints their screens and logo tiles |
 | `src/components/Page.tsx` | All the text, as normal HTML. Each `<Shot>` is one section, in the same order as `shots.ts` |
 | `src/components/Character/utils/` | Loads, dresses and animates the 3D character |
 | `src/styles/index.css` | All CSS |
@@ -75,7 +75,7 @@ npm run dev
 | Projects | `src/data/projects.ts` |
 | About and skills text | `src/components/Page.tsx` |
 | Education and work steps | `src/data/background.ts` |
-| Tools constellation | `src/data/stack.ts` |
+| Tools, their logos and brand colours | `src/data/stack.ts` |
 
 Adding or removing a job or project changes the number of sections, so update the constants at the top of `src/world/shots.ts` to match.
 

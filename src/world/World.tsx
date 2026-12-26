@@ -2,13 +2,12 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { gsap } from "gsap";
 import { RoughEase } from "gsap/EasePack";
-import { clockText, CONTACT, CUTS, DAY, hourAt, readScroll, shotAt, STACK, WORK, type Shot } from "./shots";
+import { clockText, CONTACT, CUTS, DAY, FLOOR, hourAt, readScroll, shotAt, STACK, WORK, type Shot } from "./shots";
 import { createSky, setHour, sky, skyLight } from "./sky";
-import { createWater } from "./water";
-import { createFarm, createScreens } from "./farm";
+import { createBranch, createCity, createOrbit, createScreens } from "./city";
+import { createEditor } from "./editor";
 import { createHall } from "./hall";
 import { createRoom } from "./room";
-import { createStars } from "./stars";
 
 gsap.registerPlugin(RoughEase);
 
@@ -29,42 +28,37 @@ const World = () => {
 
     const scene = new THREE.Scene();
     scene.environmentIntensity = 0;
-    const fog = new THREE.Fog("#000", 300, 3400);
     const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 14000);
-    const water = createWater(phone ? 512 : 1024);
-    const farm = createFarm();
+    const city = createCity();
+    const branch = createBranch();
     const screens = createScreens(new THREE.ImageLoader());
-    const stars = createStars();
+    const orbit = createOrbit();
+    const editor = createEditor();
     const hall = createHall();
     const room = createRoom(renderer, scene, camera);
     const hemisphere = new THREE.HemisphereLight("#fff", "#0a1a20", 0.7);
     const sun = new THREE.DirectionalLight("#fff", 1);
     const outdoors = new THREE.Group();
-    outdoors.add(createSky(), water, farm.group);
-    scene.add(hemisphere, sun, sun.target, outdoors, room.group, screens.group, stars.group, hall.group);
+    outdoors.add(createSky(), city);
+    scene.add(hemisphere, sun, sun.target, outdoors, room.group, branch.group, screens.group, orbit.group, editor.group, hall.group);
 
-    // Nothing stands under the water, so skip the mirror's clip plane: it also cut off distant towers.
-    scene.onBeforeRender = (_renderer, _scene, active) => {
-      if (active !== (water as unknown as { camera: THREE.Camera }).camera) return;
-      active.projectionMatrix.copy(camera.projectionMatrix);
-      // The mirror camera sees left and right swapped, so an off-centre lens has to lean the other way.
-      const lean = camera.projectionMatrix.elements[8];
-      active.projectionMatrix.elements[8] = -lean;
-      (water.material as THREE.ShaderMaterial).uniforms.uLean.value = lean;
-    };
-    const haze = new THREE.Color(0.012, 0.05, 0.06);
-    // Same lens as the hall's first frame, widened so the part of the monitor in view at the cut matches it.
-    const inside = new THREE.PerspectiveCamera(112, 1.87, 0.5, 2000);
-    const film = (onDisplay: boolean, hallOnly: boolean) => {
-      outdoors.visible = !hallOnly;
-      hall.group.visible = hallOnly;
-      room.group.visible = !hallOnly && shot.set === "room";
-      scene.background = hallOnly ? haze : null;
-      scene.fog = hallOnly ? null : fog;
+    const haze = { room: null, city: null, editor: new THREE.Color("#071820"), hall: new THREE.Color("#0b2229") };
+    /** Draws one set, on the page or on the monitor in the office. */
+    const film = (set: Shot["set"], onDisplay: boolean) => {
+      outdoors.visible = set === "room" || set === "city";
+      city.position.y = set === "room" ? -FLOOR : 0;
+      room.group.visible = set === "room";
+      branch.group.visible = set === "city" && t < STACK;
+      screens.group.visible = set === "city" && t > 8.6;
+      if (set !== "city") orbit.group.visible = false;
+      editor.group.visible = set === "editor";
+      hall.group.visible = set === "hall";
+      scene.background = haze[set];
       renderer.setRenderTarget(onDisplay ? room.display : null);
       renderer.render(scene, onDisplay ? inside : camera);
       renderer.setRenderTarget(null);
     };
+    const inside = new THREE.PerspectiveCamera(40, 1.87, 0.5, 2000);
 
     let [width, height] = [1, 1];
     const resize = () => {
@@ -72,7 +66,6 @@ const World = () => {
       height = container.clientHeight || 1;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 1.75));
       renderer.setSize(width, height);
-      (farm.lights.material as THREE.ShaderMaterial).uniforms.uScale.value = renderer.domElement.height;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container);
@@ -90,16 +83,14 @@ const World = () => {
     if (sections.length !== CONTACT + 1) console.error(`shots.ts expects ${CONTACT + 1} sections, the page has ${sections.length}`);
     const clock = document.getElementById("clock");
     const shot: Shot = { set: "room", pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40, shift: 0 };
-    const intoHall: Shot = { ...shot, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+    const intoScreen: Shot = { ...shot, pos: new THREE.Vector3(), look: new THREE.Vector3() };
     const sway = { x: 0, y: 0 };
     let t = readScroll(sections);
-    let wind = 0;
     let lastClock = "";
 
     const frame = (_time: number, deltaMs: number) => {
       const delta = Math.min(deltaMs / 1000, 0.1);
       const target = readScroll(sections);
-      const before = t;
       // Reduced motion: the picture changes in cuts, section by section, and nothing drifts.
       t = still ? Math.round(target) : t + (target - t) * (1 - Math.exp(-delta * 6));
       if (!still) sky.uTime.value += delta;
@@ -111,18 +102,15 @@ const World = () => {
       const now = clockText(hour);
       if (clock && now !== lastClock) clock.textContent = lastClock = now;
 
+      editor.update(t < CUTS[0] ? CUTS[0] : t, time, still);
       hall.update(t);
-      screens.group.visible = shot.set === "farm" && t > 8.6;
-      fog.color.copy(sky.uHorizon.value).lerp(sky.uMid.value, 0.35);
+      branch.update(t, time);
       hemisphere.color.copy(skyLight);
       sun.color.copy(skyLight);
       sun.position.copy(sky.uSun.value.y > 0 ? sky.uSun.value : camera.up).multiplyScalar(100);
 
-      // Scrolling is the wind: the faster you move, the faster the rotors turn.
-      wind += delta * (still ? 0 : 0.55) + Math.abs(t - before) * 1.6;
-      farm.setAngle(wind);
       screens.setFocus(t - WORK);
-      stars.update(shot.set === "farm" ? smoothstep(1 - Math.abs(t - STACK), 0.35, 1) : 0, time);
+      orbit.update(shot.set === "city" ? smoothstep(1 - Math.abs(t - STACK), 0.35, 1) : 0, time);
       room.group.visible = shot.set === "room";
       room.update(t, delta, time);
 
@@ -132,7 +120,7 @@ const World = () => {
       const reach = still ? 0 : shot.pos.distanceTo(shot.look) * 0.012;
       const portrait = width < 820;
       if (portrait && t > 9.6 && t < 16.4) shot.look.x *= 1.7; // put the project screen in the middle
-      if (portrait && t > CUTS[2]) shot.pos.z *= 1.45; // step back until the whole deck fits
+      if (portrait && t > CUTS[3]) shot.pos.z *= 1.2; // step back until the desk fits
       camera.position.copy(shot.pos);
       camera.lookAt(shot.look);
       camera.translateX(sway.x * reach + Math.sin(time * 0.35) * reach * 0.3);
@@ -142,20 +130,21 @@ const World = () => {
       camera.fov = 2 * THREE.MathUtils.RAD2DEG * Math.atan(Math.tan((shot.fov / 2) * THREE.MathUtils.DEG2RAD) / Math.max(wide, portrait ? 0.45 : 0.62));
       camera.setViewOffset(width, height, portrait ? 0 : (-shot.shift * width) / 2, portrait ? height * 0.17 : 0, width, height);
       if (shot.set === "room" && t > 0.3 && t < 2) {
-        shotAt(CUTS[0], intoHall);
-        inside.position.copy(intoHall.pos);
-        inside.lookAt(intoHall.look);
-        film(true, true);
+        shotAt(CUTS[0], intoScreen);
+        inside.position.copy(intoScreen.pos);
+        inside.lookAt(intoScreen.look);
+        film("editor", true);
       }
-      film(false, shot.set === "hall");
+      film(shot.set, false);
 
-      // The other two cuts dip through black for a moment.
+      // The other cuts dip through black for a moment.
       const dip = still ? 1 : Math.min(...CUTS.slice(1).map((cut) => smoothstep(Math.abs(t - cut), 0.02, 0.16)));
       renderer.domElement.style.opacity = String(dip);
       document.documentElement.toggleAttribute("data-day", t > DAY);
-      const words = Math.max(0, 1 - Math.abs(t - Math.round(t)) * 2.4);
+      // The education section is taller than the screen, so its shade stays for all of it.
+      const words = Math.max(0, 1 - Math.abs(t - Math.round(t)) * 2.4, smoothstep(t, 16.5, 16.7) * (1 - smoothstep(t, 17.35, 17.5)));
       const onRight = sections[Math.round(t)]?.classList.contains("right");
-      container.style.setProperty("--left", String(onRight ? 0 : words * (t < 0.5 ? 0.45 : 1)));
+      container.style.setProperty("--left", String(onRight ? 0 : words * (t < 0.5 ? 0.85 : 1)));
       container.style.setProperty("--right", String(onRight ? words : 0));
       if (!still)
         sections.forEach((section, i) => {
@@ -166,14 +155,13 @@ const World = () => {
     };
     gsap.ticker.add(frame);
 
-    // Build every shader in the background now, not in the middle of a scroll. Screen and mirror each need their own.
+    // Build every shader in the background now, not in the middle of a scroll. Page and monitor each need their own.
     const prepare = async () => {
-      scene.fog = fog;
       const onScreen = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(water.getRenderTarget());
-      const inMirror = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(room.display);
+      const onMonitor = renderer.compileAsync(scene, camera);
       renderer.setRenderTarget(null);
-      await Promise.all([onScreen, inMirror]);
+      await Promise.all([onScreen, onMonitor]);
     };
 
     let alive = true;
@@ -205,7 +193,6 @@ const World = () => {
           material.dispose();
         }
       });
-      water.dispose();
       room.display.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
