@@ -39,8 +39,8 @@ function createGround(steps: number) {
         // Asphalt, worn paler along the wheel tracks; pavement in slabs.
         vec3 asphalt = vec3(.022, .024, .027) * (.7 + .8 * grain) * (.75 + .5 * stain);
         vec2 slab = fract(vAt.xz / 3.); float joint = smoothstep(.0, .06, min(slab.x, slab.y));
-        vec3 paving = vec3(.085, .083, .08) * (.65 + .5 * grain) * mix(1., .55 + .45 * joint, fine) * (.8 + .3 * hash2(floor(vAt.xz / 3.)) * fine);
-        vec3 lot = mix(vec3(.03, .034, .036), vec3(.02, .034, .02), smoothstep(.45, .6, stain)) * (.6 + .8 * grain);
+        vec3 paving = vec3(.16, .145, .12) * (.65 + .5 * grain) * mix(1., .55 + .45 * joint, fine) * (.8 + .3 * hash2(floor(vAt.xz / 3.)) * fine);
+        vec3 lot = mix(vec3(.135, .105, .07), vec3(.06, .06, .055), smoothstep(.4, .62, stain)) * (.6 + .8 * grain);
         vec3 c = mix(ax < 84. ? paving : lot, asphalt, road);
         float kerb = band(ax, 46.2, 47.) + band(ax, 75., 75.8) + band(ax, 33., 34.4);
         c = mix(c, vec3(.16) * (.7 + .4 * grain), kerb * (1. - side));
@@ -112,7 +112,7 @@ function createWater(phone: boolean) {
           seen = mix(aces(clearSky(r)), seen, uMirror * step(-1., uLift));
           // Depth: green-blue where light gets in, and caustics dancing on the shallow shelf by the walls.
           float edge = smoothstep(9., 0., ${CANAL.toFixed(1)} - abs(vAt.x));
-          vec3 deep = vec3(.004, .018, .022) + uMid * .1 + vec3(.02, .07, .06) * edge * (.25 + (1. - uNight)) + SODIUM * edge * .03 * uNight;
+          vec3 deep = vec3(.004, .022, .027) + uMid * .1 + vec3(.0, .075, .085) * (1. - uNight) + vec3(.02, .08, .075) * edge * (.25 + (1. - uNight)) + SODIUM * edge * .03 * uNight;
           float a = noise(vec3(vAt.xz * .55, uTime * .5)), b = noise(vec3(vAt.xz * .55 + 40., uTime * .43));
           float web = pow(1. - abs(a - b), 9.) * (1. - smoothstep(200., 700., away));
           deep += (SODIUM * .5 * uNight + vec3(1., .85, .6) * (1. - uNight)) * web * edge * .3;
@@ -174,7 +174,7 @@ function crowd(parts: THREE.BufferGeometry[], places: THREE.Matrix4[], steps: nu
           if (paint.r > .9 && vPaint.a < .01) paint = mix(vec3(.02), vec3(.5, .5, .52), step(.45, hash1(vId))) + step(.86, hash1(vId + 9.)) * vec3(.3, .02, .02);
         #endif
         #ifdef LEAVES
-          paint *= .5 + noise(vAt * 1.6); n = normalize(n + (vec3(noise(vAt * 2.), noise(vAt * 2. + 9.), noise(vAt * 2. + 5.)) - .5) * 1.8);
+          if (!gl_FrontFacing) n = -n; paint *= .6 + .8 * noise(vAt * 1.6); n = normalize(n + (vec3(noise(vAt * 2.), noise(vAt * 2. + 9.), noise(vAt * 2. + 5.)) - .5) * .8);
         #endif
         vec3 c = paint * daylight(vAt, n, .8) * 1.3;
         #ifndef LEAVES
@@ -187,7 +187,7 @@ function crowd(parts: THREE.BufferGeometry[], places: THREE.Matrix4[], steps: nu
         #include <tonemapping_fragment>
       }`,
       steps,
-      { defines: kind ? { [kind]: "" } : {} }
+      { defines: kind ? { [kind]: "" } : {}, side: kind === "LEAVES" ? THREE.DoubleSide : THREE.FrontSide }
     ),
     places.length
   );
@@ -224,15 +224,23 @@ export function createStreet(phone: boolean, random: (seed: number) => number) {
     block(3.4, 0.16, 0.2, 1.6, 11, 0, pole),
     block(1.5, 0.14, 0.5, 2.7, 10.86, 0, "#ffb878", 40),
   ];
-  const crown = new THREE.IcosahedronGeometry(3.4, 3);
-  const p = crown.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const k = 0.82 + 0.3 * Math.abs(Math.sin(x * 1.9 + z) * Math.cos(y * 2.3 - x)) + 0.1 * Math.sin(z * 5 + y * 3);
-    p.setXYZ(i, x * k, y * k * 0.92, z * k);
+  // Date palms: a slim trunk and two rings of arching fronds.
+  const fronds: number[] = [];
+  for (let i = 0; i < 18; i++) {
+    const [angle, rise, reach] = [i * 2.4, i % 2 ? 1.5 : 0.35, 3.5 + (i % 3) * 0.35];
+    const rib = [0, 0.35, 0.7, 1].map((k): [number, number, number] => [k * reach, 9 + rise * Math.sin(k * 2.6) - k * k * 1.7, 0.62 * Math.sin(0.35 + k * 2.5)]);
+    const point = ([out, y, half]: [number, number, number], s: number) => [Math.cos(angle) * out - Math.sin(angle) * half * s, y - Math.abs(s) * 0.25, Math.sin(angle) * out + Math.cos(angle) * half * s];
+    for (let k = 0; k < 3; k++)
+      for (const s of [-1, 1]) {
+        const [a, b, c, d] = [point(rib[k], 0), point(rib[k + 1], 0), point(rib[k + 1], s), point(rib[k], s)];
+        fronds.push(...(s > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d]).flat());
+      }
   }
+  const crown = new THREE.BufferGeometry();
+  crown.setAttribute("position", new THREE.Float32BufferAttribute(fronds, 3));
+  crown.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((fronds.length / 3) * 2), 2));
   crown.computeVertexNormals();
-  const treeParts = [paintGeometry(crown.translate(0, 7, 0), "#39572a"), paintGeometry(new THREE.CylinderGeometry(0.22, 0.4, 5, 6).translate(0, 2.5, 0), "#2a2019")];
+  const treeParts = [paintGeometry(crown, "#4d6630"), paintGeometry(new THREE.CylinderGeometry(0.2, 0.34, 9, 6).translate(0, 4.5, 0), "#5b4630")];
   const cabin = new THREE.BoxGeometry(2, 0.75, 2.7).translate(0, 1.55, 0.2);
   const c = cabin.attributes.position;
   for (let i = 0; i < c.count; i++) if (c.getY(i) > 1.6) c.setXYZ(i, c.getX(i) * 0.8, c.getY(i), 0.2 + (c.getZ(i) - 0.2) * 0.68);
@@ -248,6 +256,16 @@ export function createStreet(phone: boolean, random: (seed: number) => number) {
   for (let i = -8; i <= 8; i++) bridgeParts.push(block(0.5, 1.6, 0.4, i * 4, 1.1, -15, stone), block(0.5, 1.6, 0.4, i * 4, 1.1, 15, stone));
   for (const x of [-14, 14]) bridgeParts.push(block(3, 6, 26, x, -2.6, 0, stone));
 
+  // Every fourth bridge hangs from a white arch, like the Tolerance Bridge.
+  const arch = [-1, 1].flatMap((s) => {
+    const bow = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-CANAL - 2, 0, s * 15), new THREE.Vector3(0, 46, s * 5), new THREE.Vector3(CANAL + 2, 0, s * 15));
+    const cables = [-24, -18, -12, -6, 0, 6, 12, 18, 24].map((x) => {
+      const top = bow.getPoint((x + CANAL + 2) / (2 * CANAL + 4));
+      return paintGeometry(new THREE.TubeGeometry(new THREE.LineCurve3(top, new THREE.Vector3(x, 1, s * 15)), 1, 0.09, 4), "#e6ecee", 0.3);
+    });
+    return [paintGeometry(new THREE.TubeGeometry(bow, 40, 0.85, 8), "#eef3f4", 0.75), ...cables];
+  });
+
   // Quay walls: old stone above moving water, so the caustics climb them.
   const walls = [-1, 1].map((s) => {
     const wall = new THREE.Mesh(
@@ -262,7 +280,7 @@ export function createStreet(phone: boolean, random: (seed: number) => number) {
           vec3 eye = cameraPosition - vec3(0., uLift, 0.);
           float row = floor(vAt.y / 1.4); vec2 b = vec2(fract(vAt.z / 3.4 + row * .5), fract(vAt.y / 1.4));
           float stoneSeed = hash2(vec2(floor(vAt.z / 3.4 + row * .5), row)), joint = smoothstep(0., .08, min(min(b.x, 1. - b.x) * 2.4, min(b.y, 1. - b.y)));
-          vec3 c = vec3(.13, .125, .115) * (.55 + .6 * stoneSeed) * (.5 + .5 * joint) * (.6 + .7 * fbm(vec3(vAt.zy, 1.)));
+          vec3 c = vec3(.24, .21, .165) * (.55 + .6 * stoneSeed) * (.5 + .5 * joint) * (.6 + .7 * fbm(vec3(vAt.zy, 1.)));
           float tide = smoothstep(${(WATER + 2.2).toFixed(1)}, ${(WATER + 0.6).toFixed(1)}, vAt.y + fbm(vec3(vAt.z * .3, 0., 2.)));
           c = mix(c, vec3(.012, .024, .016), tide * .8);
           vec3 light = daylight(vAt, vNormal2, .6);
@@ -281,6 +299,6 @@ export function createStreet(phone: boolean, random: (seed: number) => number) {
     return wall;
   });
 
-  group.add(createGround(steps), createWater(phone), ...walls, crowd(lampParts, lamps, steps), crowd(treeParts, trees, steps, "LEAVES"), crowd(carParts, cars, 1, "CARS"), crowd(bridgeParts, bridges, steps));
+  group.add(createGround(steps), createWater(phone), ...walls, crowd(lampParts, lamps, steps), crowd(treeParts, trees, steps, "LEAVES"), crowd(carParts, cars, 1, "CARS"), crowd(bridgeParts, bridges, steps), crowd(arch, bridges.filter((_, i) => i % 4 === 1), steps));
   return group;
 }

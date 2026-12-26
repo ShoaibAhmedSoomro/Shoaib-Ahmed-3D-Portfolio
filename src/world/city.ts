@@ -7,6 +7,7 @@ import { CAREER, commitAt, screenAt, HUB } from "./shots";
 import { sky } from "./sky";
 import { createStreet } from "./street";
 import { createTowers } from "./towers";
+import { createLandmarks } from "./landmarks";
 import { browserBar } from "./editor";
 import { icon, logo, paint, slab, tile } from "./draw";
 
@@ -18,10 +19,10 @@ const random = (seed: number) => {
   return x - Math.floor(x);
 };
 
-/** Towers and streets either side of one long canal. */
+/** Dubai: towers, streets and landmarks either side of the Water Canal. */
 export function createCity(phone: boolean) {
   const group = new THREE.Group();
-  group.add(createTowers(phone, random), createStreet(phone, random));
+  group.add(createTowers(phone, random), createLandmarks(phone), createStreet(phone, random));
   return group;
 }
 

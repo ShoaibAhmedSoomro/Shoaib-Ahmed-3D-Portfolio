@@ -57,7 +57,7 @@ export function setHour(hour: number) {
   skyLight.lerpColors(a.light, b.light, f);
   sky.uNight.value = 1 - THREE.MathUtils.smoothstep(hour, 28.6, 29.9);
   const elevation = (hour - 30.25) * 0.17;
-  sky.uSun.value.set(0.1, elevation, -1).normalize();
+  sky.uSun.value.set(-0.075, elevation, -1).normalize();
   sky.uKeyLight.value.lerpColors(a.lamp, b.lamp, f).multiplyScalar(THREE.MathUtils.lerp(a.power, b.power, f));
   // The first light comes from just above the horizon, wherever the disc itself is.
   if (hour > 28.8) sky.uKey.value.set(0.42, Math.max(0.16, elevation + 0.12), -1).normalize();

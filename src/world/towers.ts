@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { SITES, type Site } from "./landmarks";
 import { AIR, ROOFS, sky } from "./sky";
 
 const { smoothstep } = THREE.MathUtils;
 
 // Facades by kind. The shader draws each one's panes, joints, balconies and stains.
-const [GLASS, CONCRETE, BRICK, PODIUM, PLANT] = [0, 1, 2, 3, 4];
+const [GLASS, CONCRETE, STONE, PODIUM, PLANT] = [0, 1, 2, 3, 4];
 
 /** Towers with podiums, setbacks, roof machinery and masts, either side of the avenue. */
 export function createTowers(phone: boolean, random: (seed: number) => number) {
@@ -17,18 +18,29 @@ export function createTowers(phone: boolean, random: (seed: number) => number) {
     const height = THREE.DataUtils.toHalfFloat(h / ROOFS.scale);
     for (let j = Math.max(0, z0); j < Math.min(1024, z1); j++) for (let i = Math.max(0, x0); i < Math.min(512, x1); i++) if (roofs[j * 512 + i] < height) roofs[j * 512 + i] = height;
   };
+  const sites: Site[] = Object.values(SITES);
+  for (const { x, z, core, h } of sites) if (core) shade(x, z, core, core, h);
   for (let row = 0; row < 86; row++)
     for (let col = 0; col < 15; col++)
       for (const s of [-1, 1]) {
         const seed = row * 31 + col * 7 + (s > 0 ? 3000 : 0);
         const r = (k: number) => random(seed + k * 11.7);
         if (row % 6 === 5 || r(0.7) < 0.05) continue; // cross streets and gaps
-        const downtown = 1 + 1.5 * smoothstep(row, 62, 84) * (1 - Math.min(1, col / 13));
-        const h = (26 + random(seed) ** 2.4 * 210) * (col === 0 ? 0.5 : 1) * downtown;
+        const downtown = 1 + 0.5 * smoothstep(row, 62, 84) * (1 - Math.min(1, col / 13));
+        const full = (26 + random(seed) ** 2.4 * 210) * (col === 0 ? 0.5 : 1) * downtown;
         const [w, d] = [36 + r(2) * 14, 36 + r(3) * 14];
         // The street front keeps its line; the blocks behind stand looser.
         const x = s * (col === 0 ? 84 + w / 2 : 104 + col * 66 + r(1) * 10), z = 60 - row * 62;
-        const kind = h > 105 ? (r(4) < 0.72 ? GLASS : CONCRETE) : r(4) < 0.28 ? GLASS : r(4) < 0.68 ? CONCRETE : BRICK;
+        if (sites.some((site) => Math.abs(x - site.x) < site.r + w / 2 && z > site.z - site.r - d / 2 && z < site.z + (site.front ?? site.r) + d / 2)) continue;
+        // Nothing tall stands between a landmark and the office window, or the last view of the Burj.
+        const hides = sites.some((site) =>
+          (site.h > 500 ? [0, -3560] : site.h > 100 ? [0] : []).some((eye) => {
+            const f = (z - eye) / (site.z - eye);
+            return f > 0 && f < 1 && Math.abs(x - site.x * f) < site.r * 0.7 * f + w / 2 + 6;
+          })
+        );
+        const h = hides ? Math.min(full, 92 + r(13) * 34) : full;
+        const kind = h > 105 ? (r(4) < 0.72 ? GLASS : CONCRETE) : r(4) < 0.28 ? GLASS : r(4) < 0.68 ? CONCRETE : STONE;
         const add = (y: number, tall: number, k: number, facade: number, dx = 0, dz = 0) => blocks.push([x + dx, y, z + dz, w * k, tall, d * k, facade, seed + facade * 0.37]);
         const base = h > 48 ? 11 + r(5) * 5 : 0;
         if (base) add(0, base, 1.1, PODIUM);
@@ -108,17 +120,12 @@ export function createTowers(phone: boolean, random: (seed: number) => number) {
           float cover = (frame.y - frame.x) * (frame.w - frame.z);
           float glass = mix(cover, pane, sharp) * (1. - roof) * step(kind, 3.5);
 
-          // Wall: cast concrete, brick or metal, rain-streaked under every ledge.
+          // Wall: pale render, sandstone or metal, rain-streaked under every ledge.
           float grain = fbm(vec3(vUnit.xz * .5 + vUnit.y * .13, vUnit.y * .5) + vFacade.y), streaks = noise(vec3(x * 1.7, vUnit.y * .05, vFacade.y));
           vec3 wall = kind < .5 ? mix(vec3(.05, .06, .068), vec3(.12, .11, .1), pick(2.))
-                    : kind < 1.5 ? mix(vec3(.24, .225, .2), vec3(.15, .16, .165), pick(2.))
-                    : kind < 2.5 ? mix(vec3(.17, .075, .045), vec3(.2, .15, .1), pick(2.)) : kind < 3.5 ? vec3(.13, .125, .12) : vec3(.075, .08, .085);
+                    : kind < 1.5 ? mix(vec3(.33, .29, .225), vec3(.36, .355, .34), pick(2.))
+                    : kind < 2.5 ? mix(vec3(.31, .26, .195), vec3(.3, .27, .225), pick(2.)) : kind < 3.5 ? vec3(.13, .125, .12) : vec3(.075, .08, .085);
           wall *= (.62 + .62 * grain) * mix(1., .55 + .6 * streaks, .55);
-          if (kind > 1.5 && kind < 2.5) {
-            vec2 b = vec2(x / 1.1, vUnit.y / .42); b.x += .5 * mod(floor(b.y), 2.); vec2 bf = fract(b); vec2 be = fwidth(b);
-            float near = 1. - smoothstep(.2, .7, max(be.x, be.y));
-            wall *= mix(1., (.62 + .5 * hash2(floor(b))) * (.5 + .5 * smoothstep(0., .14, min(bf.x, bf.y))), near);
-          }
           // Relief: a deep reveal round windows, slabs that shade the floor below, joints in the cladding.
           vec2 edge = min(f - frame.xz, frame.yw - f);
           float reveal = smoothstep(-.12, .02, min(edge.x, edge.y));
@@ -143,7 +150,7 @@ export function createTowers(phone: boolean, random: (seed: number) => number) {
             float hill = noise(vec3(vAt.xz * .02 + r.xz * 3., floor((vAt.y + r.y * 90.) / 4.2)));
             vec3 across = mix(uMid * .2, SODIUM * .22, step(.62, hill) * uNight) + uHorizon * .25 * (1. - uNight);
             vec3 mirror = mix(across, clearSky(vec3(r.x, abs(r.y), r.z)), clear);
-            float fresnel = (kind < .5 ? .16 : .05) + .84 * pow(1. - max(dot(v, vSide), 0.), 5.);
+            float fresnel = (kind < .5 ? .24 : .06) + .84 * pow(1. - max(dot(v, vSide), 0.), 5.);
 
             // Offices light whole floors; homes light a window here and there.
             float floorLit = hash2(vec2(cell.y, vFacade.y + (kind < .5 ? 0. : face)));
@@ -161,6 +168,7 @@ export function createTowers(phone: boolean, random: (seed: number) => number) {
             float strength = (.35 + 1.5 * hash2(cell + 3.) * hash2(cell + 31.)) * (kind > 2.5 ? 2.4 : 1.25);
             vec3 seen = vec3(.006, .009, .011) + uMid * .03;
             seen += inside * mix(mean * .8, lit * strength, sharp) * mix(.1, 1., uNight);
+            mirror *= kind < .5 ? mix(vec3(.62, .92, 1.12), vec3(.95, 1., 1.02), pick(14.)) : vec3(1.); // blue glass
             c = mix(c, seen * (1. - fresnel) + mirror * fresnel * mix(.8, 1., sharp) * (.7 + .3 * ao), glass);
           }
           if (roof > .5) {

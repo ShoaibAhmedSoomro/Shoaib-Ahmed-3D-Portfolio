@@ -8,7 +8,7 @@
 
 🔗 **Repository:** [github.com/ShoaibAhmedSoomro/Shoaib-Ahmed-3D-Portfolio](https://github.com/ShoaibAhmedSoomro/Shoaib-Ahmed-3D-Portfolio)
 
-A portfolio that plays as one night shift. Scrolling moves a camera from my desk at 21:40, into the code on my monitor, through a server room, over a city where my career runs as a git history, and back to the desk at sunrise.
+A portfolio that plays as one night shift. Scrolling moves a camera from my desk at 21:40, into the code on my monitor, through a server room, over Dubai, where my career runs as a git history, and back to the desk at sunrise.
 
 ![Portfolio preview](public/og-image.png)
 
