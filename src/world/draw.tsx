@@ -25,6 +25,16 @@ export async function icon(c: CanvasRenderingContext2D, Icon: IconType, color: s
   c.drawImage(image, x, y, size, size);
 }
 
+/** Draws an image file as large as fits a square around the middle of the canvas. */
+export async function logo(c: CanvasRenderingContext2D, src: string, size: number) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  const k = size / Math.max(image.naturalWidth, image.naturalHeight);
+  const [w, h] = [image.naturalWidth * k, image.naturalHeight * k];
+  c.drawImage(image, (c.canvas.width - w) / 2, (c.canvas.height - h) / 2, w, h);
+}
+
 const rounded = (w: number, h: number, r: number) => {
   const s = new THREE.Shape();
   const [x, y] = [-w / 2, -h / 2];

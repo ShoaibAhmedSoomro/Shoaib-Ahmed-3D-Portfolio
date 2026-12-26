@@ -1,13 +1,12 @@
 import * as THREE from "three";
-import type { IconType } from "react-icons";
-import { LuActivity, LuAppWindow, LuBot, LuCodeXml, LuShieldCheck } from "react-icons/lu";
+import { LuAppWindow } from "react-icons/lu";
 import { projects } from "../data/projects";
 import { stack } from "../data/stack";
 import { careerEntries } from "../data/career";
 import { CAREER, commitAt, screenAt, HUB } from "./shots";
 import { sky, skyLight } from "./sky";
 import { browserBar } from "./editor";
-import { icon, paint, slab, tile } from "./draw";
+import { icon, logo, paint, slab, tile } from "./draw";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 
@@ -118,8 +117,6 @@ export function createCity() {
   return group;
 }
 
-const JOB_ICONS: IconType[] = [LuBot, LuAppWindow, LuCodeXml, LuActivity, LuShieldCheck];
-
 /** The career as a git history: one lit line down the avenue, one commit per job. */
 export function createBranch() {
   const group = new THREE.Group();
@@ -153,9 +150,12 @@ export function createBranch() {
     const ball = new THREE.Mesh(new THREE.SphereGeometry(4.6, 32, 20), new THREE.MeshBasicMaterial({ color: "#f3f7f6", fog: false, toneMapped: false }));
     const ring = new THREE.Mesh(new THREE.TorusGeometry(7.6, 0.6, 14, 64), new THREE.MeshBasicMaterial({ color: "#5fd0de", fog: false, toneMapped: false }));
     const map = paint(512, 512, async (c) => {
-      c.fillStyle = "#0b2028";
+      c.fillStyle = "#fff";
       c.fillRect(0, 0, 512, 512);
-      await icon(c, JOB_ICONS[i], "#f3f7f6", 116, 116, 280);
+      const { logo: src } = careerEntries[i];
+      // Freelance work, or a logo that failed to load.
+      const plain = () => icon(c, LuAppWindow, "#0b2028", 116, 116, 280);
+      await (src ? logo(c, src, 400).catch(plain) : plain());
     });
     const card = slab(32, 32, 3, 5, map, "#5fd0de");
     card.position.y = 30;
