@@ -33,7 +33,7 @@ const World = () => {
     const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 14000);
     const water = createWater(phone ? 512 : 1024);
     const farm = createFarm();
-    const screens = createScreens(new THREE.TextureLoader());
+    const screens = createScreens(new THREE.ImageLoader());
     const stars = createStars();
     const hall = createHall();
     const room = createRoom(renderer, scene, camera);
@@ -185,7 +185,10 @@ const World = () => {
       })
       .catch(() => undefined) // Without the character the night still plays.
       .then(() => {
-        if (alive) room.lightsOn(still);
+        if (!alive) return;
+        room.lightsOn(still);
+        performance.mark("lights-on");
+        screens.load();
       });
 
     return () => {

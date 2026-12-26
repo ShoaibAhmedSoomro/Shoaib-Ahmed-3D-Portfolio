@@ -118,13 +118,13 @@ export function createFarm() {
 }
 
 /** The projects: seven screens standing in the water. */
-export function createScreens(loader: THREE.TextureLoader) {
+export function createScreens(loader: THREE.ImageLoader) {
   const group = new THREE.Group();
   const [w, h] = [66, 44];
   const steel = new THREE.MeshLambertMaterial({ color: "#1b2a30", toneMapped: false });
   const panels = projects.map((project, j) => {
     const [x, y, z] = screenAt(j);
-    const map = loader.load(project.image);
+    const map = new THREE.Texture();
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
     const face = new THREE.MeshBasicMaterial({ map, toneMapped: false });
@@ -141,7 +141,7 @@ export function createScreens(loader: THREE.TextureLoader) {
       holder.add(leg);
     }
     group.add(holder);
-    return { face, holder, y };
+    return { face, holder, y, map, image: project.image };
   });
   // Each screen surfaces from the water as the camera reaches it, so only one is ever up beside the text.
   const setFocus = (work: number) =>
@@ -151,5 +151,13 @@ export function createScreens(loader: THREE.TextureLoader) {
       holder.position.y = y - away * 62;
       face.color.setScalar(1 - away * 0.8);
     });
-  return { group, setFocus };
+  // Called once the character is in, so the pictures do not slow him down.
+  const load = () =>
+    panels.forEach(({ map, image }) =>
+      loader.load(image, (picture) => {
+        map.image = picture;
+        map.needsUpdate = true;
+      })
+    );
+  return { group, setFocus, load };
 }

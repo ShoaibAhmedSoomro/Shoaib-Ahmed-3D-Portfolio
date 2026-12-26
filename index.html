@@ -21,6 +21,11 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
+    <!-- The 3D character, started now instead of after the scripts that use it -->
+    <link rel="preload" as="fetch" crossorigin href="/models/character.glb" />
+    <link rel="preload" as="fetch" crossorigin href="/models/me-head-2.glb" />
+    <link rel="preload" as="image" crossorigin href="/models/me-skin-2.webp" />
+
     <!-- Font: Archivo, one variable family from normal to expanded -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
