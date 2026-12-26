@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { gsap } from "gsap";
 import setCharacter from "../components/Character/utils/character";
 import setAnimations from "../components/Character/utils/animationUtils";
-import { LOGO } from "../components/ui/logoPaths";
+import { LOGO, LOGO_BOX } from "../components/ui/logoPaths";
 import { paint } from "./draw";
 import { keepExact } from "./film";
 import { sky, skyLight } from "./sky";
@@ -44,7 +44,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   box(W * 2, 1.4, 1, 0, TOP - 0.7, BACK, metal);
   for (let i = 0; i <= 5; i++) box(0.5, TOP, 0.7, (i / 5 - 0.5) * (W * 2 - 0.5), TOP / 2, BACK, metal);
 
-  // Shelves on the left wall, with the logo lit above them.
+  // Shelves on the left wall, with the logo lit on the wall between them and the window.
   const oak = surface("oak", matte("#fff"));
   const SPINES = ["#e8efec", "#ff7a4d", "#2f6f7e", "#c9a25d", "#1f3d48", "#8fb4b8"].map((color) => matte(color, 0.7));
   for (const y of [7, 13]) {
@@ -57,21 +57,26 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       z += (i + y) % 9 < 7 ? thick : 1.6;
     }
   }
+  // See-through things with a halo of their own: kept out of the bloom channel (alpha), or they burn out.
+  const ownHalo = { transparent: true, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
   const sign = new THREE.MeshBasicMaterial({
-    transparent: true, toneMapped: false,
-    map: paint(512, 440, (c) => {
-      c.translate(-58 + 30, -90 + 40);
-      c.strokeStyle = "#bff3f8";
-      c.lineCap = c.lineJoin = "round";
+    ...ownHalo, toneMapped: false,
+    map: paint(512, 580, (c) => {
+      const [x, y] = LOGO_BOX;
+      c.translate(51 - x, 54 - y);
       c.shadowColor = "#3fc6d8";
-      c.shadowBlur = 34;
-      for (const [width, path] of LOGO) {
-        c.lineWidth = width;
-        c.stroke(new Path2D(path));
+      // First pass for the halo on the wall, second for clean edges.
+      for (const blur of [46, 0]) {
+        c.shadowBlur = blur;
+        for (const { d, x: [from, to], night } of LOGO) {
+          c.fillStyle = c.createLinearGradient(from, 0, to, 0);
+          night.forEach((color, k) => (c.fillStyle as CanvasGradient).addColorStop(k, color));
+          c.fill(new Path2D(d));
+        }
       }
     }),
   });
-  side(9.3, 8, sign, -W + 0.15, 21.5, 8, 0, Math.PI / 2);
+  side(7.4, 8.4, sign, -W + 0.15, 13.5, -12.2, 0, Math.PI / 2);
   // A long ceiling light over the desk.
   const tube = new THREE.MeshBasicMaterial({ color: "#000" });
   box(24, 0.3, 0.7, 0, TOP - 0.4, 2, tube);
@@ -155,8 +160,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       monitor?.add(face);
       screenGlow = (character.getObjectByName("screenlight") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
       screenGlow?.emissive.set("#8fe3f0");
-      // Its own halo is enough: keep it out of the bloom channel (alpha), or it veils his face.
-      if (screenGlow) Object.assign(screenGlow, { transparent: true, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+      if (screenGlow) Object.assign(screenGlow, ownHalo);
       character.traverse((child) => {
         const mesh = child as THREE.Mesh;
         // His face keeps the light it was photographed in, so it throws shadows but takes none.
