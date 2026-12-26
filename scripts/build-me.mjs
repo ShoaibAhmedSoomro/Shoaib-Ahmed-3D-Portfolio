@@ -1,4 +1,4 @@
-// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-5.glb.
+// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-6.glb.
 // Run: node scripts/build-me.mjs [points.json for the texture script]   (distance fields -> surface nets -> quantised GLB)
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert";
@@ -76,7 +76,7 @@ const inside = (p, loop) => {
 const round = (line, closed) => { for (let k = 0; k < 2; k++) line = line.flatMap((a, i) => { const b = line[(i + 1) % line.length]; return !closed && i === line.length - 1 ? [a] : [[0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]]; }); return line; };
 const [rim, helix, antihelix, bowl] = [round(earShape.outline, true), round(earShape.helix), round(earShape.antihelix), round(earShape.bowl, true)];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const earSpace = (at, s) => (x, y, z) => { const d = [(x - at[0]) * s, y - at[1], z - at[2]]; return [dot(d, earShape.u), dot(d, earShape.w), dot(d, earShape.n)]; };
+const earSpace = (at, s, wide) => (x, y, z) => { const d = [(x - at[0]) * s, y - at[1], z - at[2]]; return [dot(d, earShape.u) / wide, dot(d, earShape.w), dot(d, earShape.n)]; };
 const ear = (...of) => (x, y, z) => {
   const [u, w, n] = earSpace(...of)(x, y, z), p = [u, w], bump = (d, wide) => Math.exp(-((d / wide) ** 2));
   const h = -0.045 + 0.062 * bump(path(p, helix), 0.034) + 0.05 * bump(path(p, antihelix), 0.04) - 0.075 * ss(0.02, -0.06, inside(p, bowl))
@@ -159,7 +159,7 @@ function surface(f, lo, hi, h) {
   return { P, N, I };
 }
 
-const earAt = { earL: [earShape.left, -1], earR: [earShape.right, 1] };
+const earAt = { earL: [earShape.left, -1, 0.87], earR: [earShape.right, 1, 1] }; // his right ear is the narrower one
 const parts = {
   head: grid(160, 140, (u, v) => unshrinkHead(headPoint(u, 0.5 - Math.cos(v * Math.PI) / 2))),
   earL: surface(ear(...earAt.earL), [-1.32, -0.8, -0.72], [-0.8, 0.16, 0.16], 0.0125),
@@ -218,5 +218,5 @@ json.buffers.push({ byteLength: offset });
 let text = JSON.stringify(json); text += " ".repeat((4 - (text.length % 4)) % 4);
 const u32 = (...v) => Buffer.from(new Uint32Array(v).buffer), bin = Buffer.concat(chunks);
 const glb = Buffer.concat([u32(0x46546c67, 2, 28 + text.length + bin.length, text.length, 0x4e4f534a), Buffer.from(text), u32(bin.length, 0x4e4942), bin]);
-writeFileSync(new URL("../public/models/me-head-5.glb", import.meta.url), glb);
-console.log("me-head-5.glb", (glb.length / 1024).toFixed(0), "KB");
+writeFileSync(new URL("../public/models/me-head-6.glb", import.meta.url), glb);
+console.log("me-head-6.glb", (glb.length / 1024).toFixed(0), "KB");

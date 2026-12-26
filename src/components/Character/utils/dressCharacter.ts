@@ -11,8 +11,8 @@ const REPLACED = ["Plane007", "hair", "Ear001", "Eyebrow", "EYEs001", "Neck"];
 
 export const loadHead = (loader: GLTFLoader) =>
   Promise.all([
-    loader.loadAsync("/models/me-head-5.glb"),
-    new THREE.TextureLoader().loadAsync("/models/me-skin-4.webp"),
+    loader.loadAsync("/models/me-head-6.glb"),
+    new THREE.TextureLoader().loadAsync("/models/me-skin-5.webp"),
     new THREE.TextureLoader().loadAsync("/models/me-neck-2.webp"),
   ]);
 
@@ -241,13 +241,15 @@ function haircut(head: THREE.Mesh, face: THREE.Texture) {
       .replace("#include <map_fragment>", /* glsl */ `
         vec3 under = texture2D(map, vMapUv, 2.).rgb;
         float row = 266. - vFace.y * 100.;
-        float dark = 1. - smoothstep(.02, .075, dot(under, vec3(.33)));
+        float dark = 1. - smoothstep(.014, .05, dot(under, vec3(.33))); // in the fade the photographed stubble is enough
         float scalp = dark * max(smoothstep(215., 195., row), smoothstep(.45, .2, vFace.z)) * smoothstep(338., 318., row);
         scalp *= smoothstep(.3, .42, length((vec3(abs(vFace.x), vFace.yz) - vec3(1.05, -.33, -.28)) * vec3(.6, .72, .95))); // no strands through the ears
         // Straight strands: combed down at the sides, forward on top, each a long thin cell.
         vec3 lean = vFace + vec3(sin(vFace.y * 9. + vFace.z * 7.) * .012, 0., 0.);
         bool above = vFace.y + (hash(floor(vFace * 60.)) - .5) * .3 > .95;
-        vec3 q = lean * (above ? vec3(105., 40., 13.) : vec3(105., 11., 105.)) + vec3(0., vLayer * .5, -vLayer * .5), cell = floor(q);
+        vec3 q = lean * (above ? vec3(120., 44., 13.) : vec3(150., 14., 150.)) + vec3(0., vLayer * .5, -vLayer * .5);
+        if (above) q.z += hash(vec3(floor(q.xy), 1.)); else q.y += hash(vec3(floor(q.xz), 2.)); // neighbours start at different heights
+        vec3 cell = floor(q);
         float grow = hash(cell), away = length(fract(q) - .5);
         if (grow * scalp < vLayer * .92 || away > .62 - vLayer * .22) discard;
         diffuseColor.rgb = (under * .5 + vec3(.006, .005, .005)) * (.5 + vLayer * .8 + grow * .3) * uGlow;`);
