@@ -1,4 +1,4 @@
-"""Wraps the portrait around the head built by build-me.mjs -> public/models/me-skin-2.webp and me-neck-2.webp
+"""Wraps the portrait around the head built by build-me.mjs -> public/models/me-skin-3.webp and me-neck-2.webp
 Run: python scripts/build-me-texture.py portrait.jpg   (needs numpy and opencv)"""
 import json, pathlib, sys
 import cv2, numpy as np
@@ -39,15 +39,22 @@ radius = np.sqrt(ys - rows[0, 0]) * 13 * 6
 flat = cv2.remap(flat / flat.std(), (600 + radius * np.sin(angle)).astype(np.float32), (600 + radius * np.cos(angle)).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
 top = (1 - step(132, 150, ys))[..., None]
 hair = hair * (1 - top) + (np.array([26, 23, 23], np.float32) + flat[..., None] * 9) * top
-skin = np.array([112, 146, 205], np.float32) + (strands(5, 5) * 2)[..., None]
+skin = np.array([122, 153, 208], np.float32) + (strands(5, 5) * 2)[..., None]
 Y = ys + strands(3, 3) * 2.5
 nape = 345 - 12 * step(100, 180, deg)
 grown = 1 - step(nape - 9, nape + 9, Y)                                  # hair above the nape line
-beard = (1 - step(84, 100, deg)) * step(318, 340, Y)                     # beard follows the jaw to the ear
-stubble = np.clip(0.72 + strands(1.1, 3) * 0.18, 0, 1)
-cover = np.maximum(grown, beard * stubble)[..., None]
+jaw = np.interp(ys, [335, 365, 392, 415], [106, 95, 82, 70])
+beard = (1 - step(jaw - 10, jaw + 6, deg)) * step(318, 340, Y)                     # beard follows the jaw to the ear
+# From 55 degrees the photo is a smear of a few pixels. Keep only where it is dark, and redraw that as single hairs on even skin.
+soft = cv2.GaussianBlur(wrap, (0, 0), sigmaX=12, sigmaY=5)
+seen_hair = (1 - step(62, 112, soft.mean(2))) * (1 - 0.45 * step(285, 320, ys))
+sideburn = step(272, 312, ys) * (1 - step(98, 106, deg))
+drawn = np.maximum(grown * (1 - 0.42 * sideburn), 0.52 * beard)
+hairs = seen_hair + (drawn - seen_hair) * step(66, 82, deg)
+cover = step(-0.5, 0.5, (hairs - 0.5) * 1.9 + np.clip(strands(0.75, 3.6), -1.6, 1.6) * 0.28)
+cover = (cover * (1 - 0.25 * np.maximum(sideburn, step(330, 345, ys)) * (deg < 106)))[..., None]
 sides = skin * (1 - cover) + np.clip(hair, 8, 90) * cover
-blend = step(EDGE - 4, EDGE + 6, deg + strands(6, 12) * 1.5)[..., None]
+blend = step(59, 74, deg + strands(6, 12) * 1.5)[..., None]
 # The grey photo background must never leak in: hair is never that bright, skin never that blue.
 leak = ((wrap[..., 1] > 75) & (wrap[..., 0] > wrap[..., 2] - 4) & (ys < 262) & (deg > 40)).astype(np.float32)
 leak = cv2.GaussianBlur(cv2.dilate(leak, np.ones((25, 25))), (0, 0), 6)
@@ -86,7 +93,7 @@ neck = spread(photo[y0 * Z:y1 * Z, x0 * Z:x1 * Z], skin_only)
 neck *= (1 - 0.2 * (1 - step(-4, 16, ny - np.maximum(jaw, 375))))[..., None]  # the jaw's shadow
 neck *= (1 - 0.15 * step(50, 76, np.abs(nx - 403.5)))[..., None]
 
-for name, image in ("me-skin-2", out), ("me-neck-2", neck):
+for name, image in ("me-skin-3", out), ("me-neck-2", neck):
     ok, data = cv2.imencode(".webp", np.clip(image, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 90])
     assert ok
     data.tofile(str(here.parent / f"public/models/{name}.webp"))

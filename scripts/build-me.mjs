@@ -1,4 +1,4 @@
-// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-3.glb.
+// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-4.glb.
 // Run: node scripts/build-me.mjs   (distance fields -> surface nets -> quantised GLB)
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert";
@@ -59,19 +59,39 @@ const NECK = { scale: 0.85, y: 13.2 }; // how the portrait is laid on the neck
 const unshrink = ([x, y, z], cy = NECK.y) => { const k = (CAMERA - z) / (CAMERA - FACE); return [x * k, cy + (y - cy) * k, z]; };
 const unshrinkHead = ([x, y, z]) => { const p = unshrink([x, y, HEAD.z + z * HEAD.scale], 0); return [p[0], p[1], z]; };
 
-// Ear: a curved plate with a rolled rim, bowl, ridge, tragus and lobe, 28 degrees off the head.
-const ear = (cx, cy, half, s) => (x, y, z) => {
-  const X = (x - cx) * s, Z = -(z + 0.06), c = Math.cos(0.5), k = Math.sin(0.5), u = X * k + Z * c, n = X * c - Z * k, w = (y - cy) / half;
-  const e = hypot((u - 0.2 - w * 0.05) / (0.235 + 0.025 * w), w) , q = (cu, cw, su, sw) => Math.exp(-(((u - cu) / su) ** 2) - ((w - cw) / sw) ** 2);
-  const h = 0.055 * Math.exp(-(((e - 0.88) / 0.13) ** 2)) * ss(-0.75, -0.3, w) + 0.03 * q(0.26, 0.05, 0.035, 0.45) + 0.09 * q(0.05, 0, 0.1, 0.5);
-  return smax(abs(n - h) * 0.8 - 0.024, (e - 1) * 0.2, 0.03);
+// Ear: a thin plate 28 degrees off the head, tapering to the lobe, with its folds as height above the plate.
+// u runs from the face (0) to the back rim, w from lobe (-1) to top (1).
+const folds = (u, w) => {
+  const q = (cu, cw, su, sw) => Math.exp(-(((u - cu) / su) ** 2) - ((w - cw) / sw) ** 2), ring = (r, at, wide) => Math.exp(-(((r - at) / wide) ** 2));
+  const c = 0.21 + 0.01 * w, e = hypot((u - c) / (0.228 * (1 - 0.14 * ss(-0.1, -1, w))), w), t = clamp((u - 0.09) / 0.1), crus = hypot(u - 0.09 - 0.1 * t, (w - 0.24 + 0.2 * t * t) * 0.37);
+  const h = 0.075 * ring(e, 0.86, 0.1) * ss(-0.75, -0.35, w) * mix(ss(0, 0.3, w), 1, ss(-0.08, 0.04, u - c)) // helix
+    + 0.032 * ring(crus, 0, 0.035) + 0.055 * ring(hypot((u - 0.17) / 0.13, (w + 0.02) / 0.56), 1, 0.17) * ss(0.12, 0.2, u) * ss(-0.65, -0.35, w) // its root, antihelix
+    + 0.15 * clamp(1 - u / 0.3) * ss(-0.03, 0.1, u) * Math.exp(-((w / 0.8) ** 4)) // the bowl stays clear of the head
+    - 0.055 * Math.exp(-(hypot((u - 0.14) / 0.1, (w + 0.08) / 0.36) ** 4)) // bowl
+    + 0.05 * q(0.03, -0.1, 0.035, 0.14) + 0.045 * q(0.16, -0.48, 0.05, 0.1) + 0.03 * q(0.2, -0.82, 0.1, 0.2); // tragus, antitragus, lobe
+  return { h, e };
+};
+const earSpace = (cx, cy, half, s) => (x, y, z) => {
+  const X = (x - cx) * s, Z = -(z + 0.06), c = Math.cos(0.5), k = Math.sin(0.5);
+  return [X * k + Z * c, (y - cy) / half, X * c - Z * k];
+};
+const ear = (...at) => (x, y, z) => {
+  const [u, w, n] = earSpace(...at)(x, y, z), { h, e } = folds(u, w);
+  return smax(abs(n - h) * 0.8 - 0.022, (e - 1) * 0.2, 0.03);
+};
+// How much light reaches each point of the ear: hollows and the ear canal are dark, ridges bright.
+const earShade = (...at) => (x, y, z) => {
+  const [u, w, n] = earSpace(...at)(x, y, z), { h } = folds(u, w);
+  let around = 0;
+  for (let i = 0; i < 12; i++) around += folds(u + 0.06 * Math.cos(i * 0.5236), w + 0.16 * Math.sin(i * 0.5236)).h / 12;
+  return mix(0.72, clamp(0.84 + (h - around) * 9 - 0.5 * Math.exp(-(((u - 0.085) / 0.04) ** 2) - ((w + 0.1) / 0.13) ** 2), 0.22, 1), ss(-0.03, 0.02, n - h));
 };
 // Neck: upright under the jaw, leaning forward into the chest, flat in front like the throat.
 const throat = curve([[-12.9, 0.05], [-12.2, 0.1], [-11.9, 0.17], [-11.6, 0.32], [-11.4, 0.42], [-11.2, 0.53], [-10.9, 0.605], [-10.7, 0.64]], 1);
 const neck = (u, v) => {
   const a = (u - 0.5) * 2 * Math.PI, y = 12.9 - 2.15 * v, f = throat(-y), c = Math.cos(a);
   const b = 0.86 + 0.17 * ss(12.7, 12.25, y);
-  return unshrink([0.01 + (0.55 + 0.066 * ss(12.35, 11.8, y) + 0.1 * ss(11.7, 11, y)) * Math.sin(a), y, (f - b) / 2 + ((f + b) / 2) * Math.sign(c) * abs(c) ** 0.92]);
+  return unshrink([0.01 + (0.55 + 0.066 * ss(12.35, 11.8, y) - 0.05 * ss(11.7, 11.3, y)) * Math.sin(a), y, (f - b) / 2 + ((f + b) / 2) * Math.sign(c) * abs(c) ** mix(0.92, 0.55, ss(12, 11.3, y))]);
 };
 
 // Cloth: a strip lofted through rows of [inner, middle, outer] points, from the front round to the back of the neck.
@@ -90,18 +110,19 @@ const collar = strip([
   [[0.33, 11.37, 0.49], [0.5, 11.27, 0.56], [0.65, 11.13, 0.57]],
   [[0.46, 11.66, 0.3], [0.6, 11.58, 0.38], [0.7, 11.42, 0.45]],
   [[0.565, 11.9, 0.02], [0.655, 11.82, 0.08], [0.72, 11.65, 0.17]],
-  [[0.63, 12.12, -0.42], [0.675, 12.05, -0.42], [0.72, 11.8, -0.42]],
-  [[0.44, 12.24, -0.93], [0.475, 12.2, -0.98], [0.5, 11.9, -1.02]],
-  [[0, 12.28, -1.09], [0, 12.24, -1.15], [0, 11.95, -1.18]],
+  [[0.63, 12.12, -0.42], [0.665, 12.05, -0.42], [0.68, 11.8, -0.42]],
+  [[0.44, 12.2, -0.9], [0.46, 12.14, -0.93], [0.47, 11.9, -0.93]],
+  [[0, 12.23, -1.06], [0, 12.17, -1.09], [0, 11.9, -1.09]],
 ], 0.016);
 const jacket = strip([
   [[0.587, 11.15, 0.6], [0.78, 11.2, 0.58], [0.97, 11.25, 0.49]],
-  [[0.63, 11.55, 0.44], [0.83, 11.6, 0.4], [1.05, 11.6, 0.28]],
-  [[0.66, 11.86, 0.14], [0.82, 11.86, 0.12], [1.1, 11.76, 0.08]],
-  [[0.645, 12.09, -0.42], [0.79, 11.97, -0.42], [1.12, 11.81, -0.42]],
-  [[0.46, 12.21, -0.99], [0.56, 12.03, -1.1], [0.74, 11.6, -1.07]],
-  [[0, 12.24, -1.2], [0, 12.02, -1.29], [0, 11.55, -1.15]],
-], 0.02);
+  [[0.63, 11.55, 0.44], [0.83, 11.6, 0.4], [1.05, 11.63, 0.29]],
+  [[0.66, 11.86, 0.14], [0.82, 11.87, 0.12], [1.08, 11.81, 0.06]],
+  [[0.67, 12.03, -0.4], [0.78, 12.01, -0.41], [1.02, 11.92, -0.42]],
+  [[0.6, 12.07, -0.75], [0.69, 12.01, -0.79], [0.88, 11.79, -0.84]],
+  [[0.36, 12.09, -1.0], [0.42, 12.02, -1.08], [0.52, 11.7, -1.05]],
+  [[0, 12.1, -1.11], [0, 12.04, -1.18], [0, 11.68, -1.13]],
+], 0.02); // from the shoulder back, the outer edge lies on the measured jacket
 // Shirt and lapels lie on the measured jacket body.
 const depths = Array.from({ length: 14 }, (_, i) => curve(torso, i + 1));
 const chest = (x, y) => { const q = min(abs(x) * 10, 12.999), i = Math.floor(q); return mix(depths[i](-y), depths[i + 1](-y), q - i); };
@@ -141,10 +162,11 @@ function surface(f, lo, hi, h) {
   return { P, N, I };
 }
 
+const earAt = { earL: [-0.905, -0.35, 0.375, -1], earR: [0.895, -0.33, 0.37, 1] };
 const parts = {
   head: grid(160, 140, (u, v) => unshrinkHead(headPoint(u, 0.5 - Math.cos(v * Math.PI) / 2))),
-  earL: surface(ear(-0.905, -0.35, 0.375, -1), [-1.3, -0.81, -0.7], [-0.7, 0.09, 0.25], 0.018),
-  earR: surface(ear(0.895, -0.33, 0.37, 1), [0.69, -0.79, -0.7], [1.29, 0.11, 0.25], 0.018),
+  earL: surface(ear(...earAt.earL), [-1.3, -0.81, -0.7], [-0.7, 0.09, 0.25], 0.0135),
+  earR: surface(ear(...earAt.earR), [0.69, -0.79, -0.7], [1.29, 0.11, 0.25], 0.0135),
   neck: grid(64, 40, neck, false),
   collar: grid(120, 28, collar),
   jacket: grid(120, 28, jacket),
@@ -159,6 +181,7 @@ for (const [name, [x0, y0, x1, y1, u0, v0, du, dv]] of Object.entries(ears)) {
   const { P } = parts[name];
   parts[name].UV = [];
   for (let i = 0; i < P.length; i += 3) parts[name].UV.push(u0 + du * clamp((P[i] * 100 + origin[0] - x0) / (x1 - x0)), v0 + dv * clamp((origin[1] - P[i + 1] * 100 - y0) / (y1 - y0)));
+  parts[name].shade = Array.from({ length: P.length / 3 }, (_, i) => earShade(...earAt[name])(...P.slice(i * 3, i * 3 + 3)));
   for (let i = 0; i < P.length; i += 3) P.splice(i, 3, ...unshrinkHead(P.slice(i, i + 3)));
 }
 // The neck wears the photo straight from the front.
@@ -171,7 +194,7 @@ for (const [y, L, Rr] of outline) { const v = (y - top) / (bottom - top); assert
 const chunks = [], json = { asset: { version: "2.0", generator: "build-me.mjs" }, extensionsUsed: ["KHR_mesh_quantization"], extensionsRequired: ["KHR_mesh_quantization"], scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], accessors: [], bufferViews: [], buffers: [] };
 let offset = 0;
 const view = (typed, target, byteStride) => { const b = Buffer.from(typed.buffer), pad = Buffer.alloc((4 - (b.length % 4)) % 4); json.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: b.length, target, ...(byteStride && { byteStride }) }); chunks.push(b, pad); offset += b.length + pad.length; return json.bufferViews.length - 1; };
-for (const [name, { P, N, I, UV }] of Object.entries(parts)) {
+for (const [name, { P, N, I, UV, shade }] of Object.entries(parts)) {
   const n = P.length / 3, m = P.reduce((a, v) => max(a, abs(v)), 0), p = new Int16Array(n * 4), q = new Int8Array(n * 4);
   assert(n > 100 && n < 65536, `${name}: ${n} vertices`);
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -179,14 +202,15 @@ for (const [name, { P, N, I, UV }] of Object.entries(parts)) {
   const A = json.accessors.length;
   json.accessors.push({ bufferView: view(p, 34962, 8), componentType: 5122, normalized: true, count: n, type: "VEC3", min: lo, max: hi }, { bufferView: view(q, 34962, 4), componentType: 5120, normalized: true, count: n, type: "VEC3" }, { bufferView: view(new Uint16Array(I), 34963), componentType: 5123, count: I.length, type: "SCALAR" });
   if (UV) json.accessors.push({ bufferView: view(new Uint16Array(UV.map((v) => Math.round(v * 65535))), 34962), componentType: 5123, normalized: true, count: n, type: "VEC2" });
+  if (shade) json.accessors.push({ bufferView: view(new Float32Array(shade), 34962), componentType: 5126, count: n, type: "SCALAR" });
   json.scenes[0].nodes.push(json.nodes.length);
   json.nodes.push({ name, mesh: json.meshes.length, scale: [m, m, m] });
-  json.meshes.push({ name, primitives: [{ attributes: { POSITION: A, NORMAL: A + 1, ...(UV && { TEXCOORD_0: A + 3 }) }, indices: A + 2 }] });
+  json.meshes.push({ name, primitives: [{ attributes: { POSITION: A, NORMAL: A + 1, ...(UV && { TEXCOORD_0: A + 3 }), ...(shade && { _SHADE: A + 4 }) }, indices: A + 2 }] });
   console.log(name, n, "vertices");
 }
 json.buffers.push({ byteLength: offset });
 let text = JSON.stringify(json); text += " ".repeat((4 - (text.length % 4)) % 4);
 const u32 = (...v) => Buffer.from(new Uint32Array(v).buffer), bin = Buffer.concat(chunks);
 const glb = Buffer.concat([u32(0x46546c67, 2, 28 + text.length + bin.length, text.length, 0x4e4f534a), Buffer.from(text), u32(bin.length, 0x4e4942), bin]);
-writeFileSync(new URL("../public/models/me-head-3.glb", import.meta.url), glb);
-console.log("me-head-3.glb", (glb.length / 1024).toFixed(0), "KB");
+writeFileSync(new URL("../public/models/me-head-4.glb", import.meta.url), glb);
+console.log("me-head-4.glb", (glb.length / 1024).toFixed(0), "KB");

@@ -11,8 +11,8 @@ const REPLACED = ["Plane007", "hair", "Ear001", "Eyebrow", "EYEs001", "Neck"];
 
 export const loadHead = (loader: GLTFLoader) =>
   Promise.all([
-    loader.loadAsync("/models/me-head-3.glb"),
-    new THREE.TextureLoader().loadAsync("/models/me-skin-2.webp"),
+    loader.loadAsync("/models/me-head-4.glb"),
+    new THREE.TextureLoader().loadAsync("/models/me-skin-3.webp"),
     new THREE.TextureLoader().loadAsync("/models/me-neck-2.webp"),
   ]);
 
@@ -49,15 +49,17 @@ diffuseColor.rgb = skin;`;
 // Behind the ears the portrait has no skin to show: an even tone there, with the haircut fading into it.
 const NAPE = /* glsl */ `
 #include <map_fragment>
-float back = smoothstep(-.15, -.55, vFace.z);
+float back = smoothstep(.2, -.25, vFace.z);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.45, .23, .135) * (.82 + .18 * smoothstep(12.5, 11.9, vFace.y)), back);
-float fuzz = fract(sin(dot(floor(vFace * vec3(190., 60., 190.)), vec3(12.9, 78.2, 37.7))) * 43758.5);
+// What the collars should cover is shirt, or a strip of skin shows beside them from the side.
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .65, .7), step(vFace.y, 11.8) * smoothstep(.0, .02, abs(vFace.x) - .385 - (vFace.y - 11.37) * .44));
+float fuzz = fract(sin(dot(floor(vec2(atan(vFace.x, vFace.z + .1) * 230., vFace.y * 80.)), vec2(12.9, 78.2))) * 43758.5);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .009, .008), back * smoothstep(.1, 1., smoothstep(12.25, 12.58, vFace.y) + (fuzz - .5) * .35));`;
 
-// The ear photo is lit from the front; its bowl and folds need shade of their own when seen from the side.
+// The photo only knows the ear from the front. Seen from the side it is plain skin, shaded by the sculpted folds.
 const EAR = /* glsl */ `
 #include <map_fragment>
-diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))) * vec3(1.5, .84, .56), diffuseColor.rgb, .35) * mix(.5, 1., smoothstep(.2, .95, abs(normalize(vNormal).z)));`;
+diffuseColor.rgb = mix(vec3(.6, .3, .185) * pow(vec3(vShade), vec3(1., 1.5, 1.6)), diffuseColor.rgb * vec3(.93, .82, .74), smoothstep(.88, .98, vFrontal));`;
 
 function photoMaterial(options: THREE.MeshStandardMaterialParameters, part: "face" | "ear" | "neck" | "hand", size = 1) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.7, toneMapped: false, ...options });
@@ -72,6 +74,15 @@ function photoMaterial(options: THREE.MeshStandardMaterialParameters, part: "fac
       .replace("#include <common>", "#include <common>\nvarying vec3 vFace; uniform float uSize;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFace = position * uSize;");
   };
+  if (part === "ear") {
+    const base = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      base(shader, renderer);
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float _shade; varying float vShade, vFrontal;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShade = _shade; vFrontal = normalize((inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz - position).z;");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vShade, vFrontal;");
+    };
+  }
   material.customProgramCacheKey = () => "me-" + part;
   return material;
 }
@@ -120,6 +131,7 @@ function tailor(source: THREE.BufferGeometry) {
   source = source.clone();
   source.deleteAttribute("uv");
   source.deleteAttribute("normal");
+  delete source.morphAttributes.normal; // the rig's own correction for the old shading: it dents the new back
   const geometry = mergeVertices(source, 1e-4);
   const position = geometry.attributes.position;
   for (let i = 0; i < position.count; i++) {
