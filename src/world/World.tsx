@@ -8,6 +8,7 @@ import { createBranch, createCity, createOrbit, createScreens } from "./city";
 import { createEditor } from "./editor";
 import { createHall } from "./hall";
 import { createRoom } from "./room";
+import { createFilm, keepExact } from "./film";
 
 gsap.registerPlugin(RoughEase);
 
@@ -21,15 +22,18 @@ const World = () => {
     const container = holder.current!;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const phone = window.matchMedia("(max-width: 820px)").matches;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    const renderer = new THREE.WebGLRenderer({ powerPreference: "high-performance" });
     renderer.debug.checkShaderErrors = import.meta.env.DEV; // the check makes the browser wait for every shader
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const film = createFilm(renderer, phone);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false; // only the office casts shadow maps; the city works its own out
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.environmentIntensity = 0;
     const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 14000);
-    const city = createCity();
+    const city = createCity(phone);
     const branch = createBranch();
     const screens = createScreens(new THREE.ImageLoader());
     const orbit = createOrbit();
@@ -40,13 +44,14 @@ const World = () => {
     const sun = new THREE.DirectionalLight("#fff", 1);
     const outdoors = new THREE.Group();
     outdoors.add(createSky(), city);
+    keepExact(editor.group); // the monitor shows it before the character is in
     scene.add(hemisphere, sun, sun.target, outdoors, room.group, branch.group, screens.group, orbit.group, editor.group, hall.group);
 
     const haze = { room: null, city: null, editor: new THREE.Color("#071820"), hall: new THREE.Color("#0b2229") };
     /** Draws one set, on the page or on the monitor in the office. */
-    const film = (set: Shot["set"], onDisplay: boolean) => {
+    const shoot = (set: Shot["set"], onDisplay: boolean) => {
       outdoors.visible = set === "room" || set === "city";
-      city.position.y = set === "room" ? -FLOOR : 0;
+      city.position.y = sky.uLift.value = set === "room" ? -FLOOR : 0;
       room.group.visible = set === "room";
       branch.group.visible = set === "city" && t < STACK;
       screens.group.visible = set === "city" && t > 8.6;
@@ -54,18 +59,25 @@ const World = () => {
       editor.group.visible = set === "editor";
       hall.group.visible = set === "hall";
       scene.background = haze[set];
-      renderer.setRenderTarget(onDisplay ? room.display : null);
+      renderer.shadowMap.needsUpdate = set === "room";
+      renderer.setRenderTarget(onDisplay ? room.display : film.target);
       renderer.render(scene, onDisplay ? inside : camera);
       renderer.setRenderTarget(null);
     };
     const inside = new THREE.PerspectiveCamera(40, 1.87, 0.5, 2000);
 
     let [width, height] = [1, 1];
+    // Slower graphics get a softer picture instead of a stuttering one: the resolution steps down until frames are quick.
+    let quality = 1;
+    let slow = 0;
+    let calm = 0;
+    let retries = 2; // a passing hiccup is forgiven, but a weak graphics chip is not tested for ever
     const resize = () => {
       width = container.clientWidth || 1;
       height = container.clientHeight || 1;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 1.75));
+      renderer.setPixelRatio(Math.max(0.5, Math.min(window.devicePixelRatio, phone ? 1.5 : 1.75) * quality));
       renderer.setSize(width, height);
+      film.setSize(renderer.domElement.width, renderer.domElement.height);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container);
@@ -84,12 +96,28 @@ const World = () => {
     const clock = document.getElementById("clock");
     const shot: Shot = { set: "room", pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40, shift: 0 };
     const intoScreen: Shot = { ...shot, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+    const sunAt = new THREE.Vector3();
     const sway = { x: 0, y: 0 };
+    let settled = false;
     let t = readScroll(sections);
     let lastClock = "";
 
     const frame = (_time: number, deltaMs: number) => {
       const delta = Math.min(deltaMs / 1000, 0.1);
+      if (settled && !document.hidden) slow = deltaMs > 200 ? slow : Math.max(0, slow + (deltaMs > 21 ? 1 : -1.5));
+      if (slow > 24 && quality > 0.3) {
+        slow = 0;
+        quality *= 0.76;
+        resize();
+      }
+      calm = deltaMs < 18 ? calm + delta : 0;
+      if (calm > 6 && quality < 1 && retries > 0) {
+        calm = 0;
+        retries--;
+        quality = Math.min(1, quality / 0.76);
+        resize();
+      }
+      sky.uMirror.value = quality < 0.6 ? 0 : 1; // at its lowest, the canal mirrors the sky alone
       const target = readScroll(sections);
       // Reduced motion: the picture changes in cuts, section by section, and nothing drifts.
       t = still ? Math.round(target) : t + (target - t) * (1 - Math.exp(-delta * 6));
@@ -133,9 +161,15 @@ const World = () => {
         shotAt(CUTS[0], intoScreen);
         inside.position.copy(intoScreen.pos);
         inside.lookAt(intoScreen.look);
-        film("editor", true);
+        shoot("editor", true);
       }
-      film(shot.set, false);
+      shoot(shot.set, false);
+      film.settings.uTime.value = time;
+      // Sun shafts, once the sun is up and in the picture.
+      const { x, y, z } = sunAt.copy(sky.uSun.value).multiplyScalar(5000).add(camera.position).project(camera);
+      film.settings.uSunAt.value.set(x / 2 + 0.5, y / 2 + 0.5);
+      film.settings.uShafts.value = z < 1 && outdoors.visible ? smoothstep(sky.uSun.value.y, -0.04, 0.04) * (1 - smoothstep(Math.max(Math.abs(x), Math.abs(y)), 1, 1.7)) * (shot.set === "room" ? 0.1 : 0.55) : 0;
+      film.develop();
 
       // The other cuts dip through black for a moment.
       const dip = still ? 1 : Math.min(...CUTS.slice(1).map((cut) => smoothstep(Math.abs(t - cut), 0.02, 0.16)));
@@ -155,13 +189,13 @@ const World = () => {
     };
     gsap.ticker.add(frame);
 
-    // Build every shader in the background now, not in the middle of a scroll. Page and monitor each need their own.
+    // Build every shader in the background now, not in the middle of a scroll.
     const prepare = async () => {
-      const onScreen = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(room.display);
-      const onMonitor = renderer.compileAsync(scene, camera);
+      keepExact(scene);
+      renderer.setRenderTarget(film.target);
+      const built = renderer.compileAsync(scene, camera);
       renderer.setRenderTarget(null);
-      await Promise.all([onScreen, onMonitor]);
+      await built;
     };
 
     let alive = true;
@@ -177,6 +211,7 @@ const World = () => {
         room.lightsOn(still);
         performance.mark("lights-on");
         screens.load();
+        setTimeout(() => (settled = true), 2500);
       });
 
     return () => {
@@ -194,6 +229,7 @@ const World = () => {
         }
       });
       room.display.dispose();
+      film.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();

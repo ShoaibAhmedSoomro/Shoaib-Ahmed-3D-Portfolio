@@ -4,6 +4,10 @@ import setCharacter from "../components/Character/utils/character";
 import setAnimations from "../components/Character/utils/animationUtils";
 import { LOGO } from "../components/ui/logoPaths";
 import { paint } from "./draw";
+import { keepExact } from "./film";
+import { sky, skyLight } from "./sky";
+import { surface } from "./surfaces";
+import { rimLight } from "../components/Character/utils/dressCharacter";
 
 const { lerp, smoothstep } = THREE.MathUtils;
 
@@ -12,33 +16,25 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   const group = new THREE.Group();
   const matte = (color: string, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
   const [W, BACK, FRONT, TOP] = [34, -20, 42, 30]; // half width, window, wall behind the camera, ceiling
-  const wall = matte("#1d2a30");
-  const metal = matte("#0d1417", 0.5);
+  const wall = surface("plaster", matte("#26343a"));
+  const metal = surface("metal", matte("#12191c", 0.5));
   // Walls are one-sided, so the camera can stand behind them and still see in.
   const side = (w: number, h: number, material: THREE.Material, x: number, y: number, z: number, rx: number, ry: number) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, 0);
+    mesh.receiveShadow = true;
     group.add(mesh);
     return mesh;
   };
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
   const [long, middle] = [FRONT - BACK, (FRONT + BACK) / 2];
-  const planks = paint(1024, 1024, (c) => {
-    for (let x = 0; x < 8; x++)
-      for (let y = 0; y < 3; y++) {
-        c.fillStyle = `hsl(24 ${26 + ((x * 5 + y * 3) % 7)}% ${17 + ((x * 7 + y * 5) % 6)}%)`;
-        c.fillRect(x * 128, ((x % 2) * 170 + y * 341) % 1024, 126, 339);
-        c.fillRect(x * 128, ((x % 2) * 170 + y * 341) % 1024 - 1024, 126, 339);
-      }
-  });
-  planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
-  planks.repeat.set(3, 3);
-  side(W * 2, long, new THREE.MeshStandardMaterial({ map: planks, roughness: 0.55 }), 0, 0, middle, -Math.PI / 2, 0);
+  side(W * 2, long, surface("boards", matte("#fff")), 0, 0, middle, -Math.PI / 2, 0);
   side(W * 2, long, matte("#10181c"), 0, TOP, middle, Math.PI / 2, 0);
   side(long, TOP, wall, -W, TOP / 2, middle, 0, Math.PI / 2);
   side(long, TOP, wall, W, TOP / 2, middle, 0, -Math.PI / 2);
@@ -49,7 +45,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   for (let i = 0; i <= 5; i++) box(0.5, TOP, 0.7, (i / 5 - 0.5) * (W * 2 - 0.5), TOP / 2, BACK, metal);
 
   // Shelves on the left wall, with the logo lit above them.
-  const oak = matte("#5a3b28", 0.6);
+  const oak = surface("oak", matte("#fff"));
   const SPINES = ["#e8efec", "#ff7a4d", "#2f6f7e", "#c9a25d", "#1f3d48", "#8fb4b8"].map((color) => matte(color, 0.7));
   for (const y of [7, 13]) {
     box(4, 0.5, 26, -W + 2, y, 8, oak);
@@ -82,18 +78,29 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
 
   const lamp = new THREE.PointLight("#ffb27a", 0, 90, 1.6);
   lamp.position.set(-9, 19, -6);
+  // The same lamp again as a cone, because one cone casts a shadow for a sixth of the price of a bare bulb.
+  const cone = new THREE.SpotLight("#ffb27a", 0, 90, 1.15, 1, 1.6);
+  cone.position.copy(lamp.position);
+  cone.target.position.set(1, 4, 2);
   const key = new THREE.DirectionalLight("#ffe3c8", 0);
   key.position.set(6, 18, 20);
   const monitorLight = new THREE.PointLight("#8fe3f0", 0, 26, 1.6);
   monitorLight.position.set(0, 12, 4.4);
+  for (const light of [cone, key]) {
+    light.castShadow = true;
+    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.radius = 5;
+    light.shadow.normalBias = 0.06;
+  }
+  Object.assign(key.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
   // Lights stay in the scene at all times: changing how many are on makes three.js rebuild every material.
-  scene.add(lamp, key, key.target, monitorLight);
+  scene.add(lamp, cone, cone.target, key, key.target, monitorLight);
 
   // Soft boxes for the clothes and desk to reflect: warm from the lamp side, window-coloured from the other.
   const studio = new THREE.Scene();
   studio.background = new THREE.Color("#1a2a30");
   const softBox = (color: string, strength: number, x: number, y: number, z: number, size: number) => {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide }));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide, toneMapped: false }));
     panel.position.set(x, y, z);
     panel.lookAt(0, 0, 0);
     studio.add(panel);
@@ -102,6 +109,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   softBox("#8fd6df", 4, 9, 3, 1, 7);
   softBox("#ffffff", 3, 0, 9, 4, 8);
   softBox("#8fd6df", 5, 2, 4, -9, 8);
+  keepExact(studio);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(studio, 0.04).texture;
   pmrem.dispose();
@@ -129,16 +137,16 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       const ground = character.getObjectByName("ground");
       if (ground) ground.visible = false;
       // The rig's white desk and chair glare at night.
-      const recolor = (names: string[], color: string, roughness: number) => {
+      const recolor = (names: string[], color: string, roughness: number, finish?: Parameters<typeof surface>[0]) => {
         for (const name of names)
           character.getObjectByName(name)?.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).material = new THREE.MeshStandardMaterial({ color, roughness });
+            if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).material = finish ? surface(finish, matte(color, roughness)) : matte(color, roughness);
           });
       };
       const hand = (character.getObjectByName("Hand") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
       hand?.color.multiplyScalar(0.62); // these lights are brighter than the ones its colour was matched under
-      recolor(["Plane002"], "#4a2f20", 0.45);
-      recolor(["Plane", "Plane003", "Cube002"], "#141c20", 0.5);
+      recolor(["Plane002"], "#fff", 0.45, "oak");
+      recolor(["Plane", "Plane003", "Cube002"], "#141c20", 0.5, "metal");
       recolor(["Plane004"], "#1d262b", 0.35);
       monitor = character.getObjectByName("Plane004");
       const face = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 2.83), new THREE.MeshBasicMaterial({ map: display.texture, toneMapped: false }));
@@ -148,6 +156,12 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       screenGlow = (character.getObjectByName("screenlight") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
       screenGlow?.emissive.set("#8fe3f0");
       if (screenGlow) screenGlow.transparent = true;
+      character.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        // His face keeps the light it was photographed in, so it throws shadows but takes none.
+        mesh.castShadow = mesh.isMesh && !(mesh as unknown as THREE.InstancedMesh).isInstancedMesh && mesh.name !== "screenlight";
+        mesh.receiveShadow = mesh.isMesh && !["head", "earL", "earR", "neck"].includes(mesh.name);
+      });
       group.add(character);
       return animations;
     });
@@ -169,12 +183,15 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       screenGlow.opacity = front;
       screenGlow.emissiveIntensity = 2.2 + Math.sin(time * 7) * 0.2 + Math.sin(time * 2.3) * 0.5;
     }
-    tube.color.set("#ffe2c4").multiplyScalar(p);
+    tube.color.set("#ffe2c4").multiplyScalar(p * 6);
+    // Light from the window behind him: it edges the suit and shines through ears and fingers.
+    rimLight.copy(skyLight).multiplyScalar(p * (0.5 + 1.1 * (1 - sky.uNight.value)));
     sign.opacity = p;
     scene.environmentIntensity = 0.62 * power.value;
-    lamp.intensity = 420 * p;
+    lamp.intensity = 190 * p;
+    cone.intensity = 300 * p;
     key.intensity = 0.7 * p;
-    monitorLight.intensity = 60 * p * front;
+    monitorLight.intensity = 24 * p * front;
     if (head && neck) {
       const looking = 1 - smoothstep(t, 0.1, 0.6);
       const k = 1 - Math.exp(-delta * 7);

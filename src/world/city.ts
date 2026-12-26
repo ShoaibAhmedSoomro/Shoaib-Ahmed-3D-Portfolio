@@ -4,7 +4,9 @@ import { projects } from "../data/projects";
 import { stack } from "../data/stack";
 import { careerEntries } from "../data/career";
 import { CAREER, commitAt, screenAt, HUB } from "./shots";
-import { sky, skyLight } from "./sky";
+import { sky } from "./sky";
+import { createStreet } from "./street";
+import { createTowers } from "./towers";
 import { browserBar } from "./editor";
 import { icon, logo, paint, slab, tile } from "./draw";
 
@@ -16,104 +18,10 @@ const random = (seed: number) => {
   return x - Math.floor(x);
 };
 
-/** Streets and towers either side of one long avenue. */
-export function createCity() {
+/** Towers and streets either side of one long canal. */
+export function createCity(phone: boolean) {
   const group = new THREE.Group();
-  const towers: [x: number, z: number, w: number, d: number, h: number][] = [];
-  for (let row = 0; row < 86; row++)
-    for (let col = 0; col < 15; col++)
-      for (const s of [-1, 1]) {
-        const seed = row * 31 + col * 7 + (s > 0 ? 3000 : 0);
-        if (row % 6 === 5 || random(seed + 0.7) < 0.06) continue; // cross streets and gaps
-        const near = col === 0 ? 0.45 : 1;
-        const downtown = 1 + 1.5 * smoothstep(row, 62, 84) * (1 - Math.min(1, col / 13));
-        const h = (26 + random(seed) ** 2.6 * 200) * near * downtown;
-        towers.push([s * (104 + col * 66 + random(seed + 1) * 10), 60 - row * 62, 38 + random(seed + 2) * 16, 36 + random(seed + 3) * 14, h]);
-      }
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-    new THREE.ShaderMaterial({
-      uniforms: { ...sky, uLight: { value: skyLight } },
-      vertexShader: /* glsl */ `
-        varying vec3 vUnit, vSide, vEye; flat varying vec3 vSize; flat varying float vId;
-        void main() {
-          vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-          vUnit = position * vSize; vSide = normal; vId = float(gl_InstanceID);
-          vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.);
-          vEye = mv.xyz;
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uTop, uMid, uHorizon, uSun, uLight; uniform float uNight;
-        varying vec3 vUnit, vSide, vEye; flat varying vec3 vSize; flat varying float vId;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        void main() {
-          float id = hash(vec2(vId, 4.)), roof = step(.5, vSide.y);
-          vec3 wall = mix(vec3(.05, .075, .085), vec3(.085, .08, .078), id);
-          float facing = .55 + .45 * max(dot(vSide, normalize(uSun + vec3(0., .35, .4))), 0.) + .15 * abs(vSide.x);
-          vec3 c = wall * (uLight * facing * mix(2.4, 1., uNight) + .12);
-          // Windows, laid out from the centre so both edges of every wall match.
-          float across = abs(vSide.x) > .5 ? vUnit.z : vUnit.x;
-          float span = abs(vSide.x) > .5 ? vSize.z : vSize.x;
-          vec2 size = vec2(span / floor(span / 3.6), vSize.y / floor(vSize.y / 4.2));
-          vec2 g = vec2(across + span * .5, vUnit.y) / size, f = fract(g), cell = floor(g);
-          vec2 e = fwidth(g);
-          float sharp = 1. - smoothstep(.25, .8, max(e.x, e.y));
-          float glass = smoothstep(.16 - e.x, .16 + e.x, f.x) * smoothstep(.84 + e.x, .84 - e.x, f.x)
-                      * smoothstep(.22 - e.y, .22 + e.y, f.y) * smoothstep(.8 + e.y, .8 - e.y, f.y);
-          float face = floor(dot(vSide, vec3(1., 2., 3.)) + 4.5);
-          float r = hash(cell + vec2(vId * 3.1, face * 17.)), fill = .16 + .3 * hash(vec2(vId, 9.));
-          float lit = step(1. - fill, r);
-          vec3 lamp = mix(vec3(1., .66, .34), vec3(.62, .88, 1.), step(.72, hash(cell * 1.7 + vId)));
-          vec3 pane = mix(uMid * .22, uHorizon * .55, (1. - uNight) * (.4 + .6 * id));
-          float at = mix(.41, glass, sharp);
-          c = mix(c, pane, at * (1. - roof) * .8);
-          c += lamp * mix(fill, lit * (.5 + .5 * hash(cell + 3.)), sharp) * at * (1. - roof) * mix(.12, .85, uNight);
-          c = mix(c, uHorizon * .1 + .008, roof);
-          float dist = length(vEye);
-          c = mix(c, mix(uHorizon, uMid, .3), smoothstep(250., 3300., dist) * .97);
-          gl_FragColor = vec4(c, 1.);
-          #include <colorspace_fragment>
-        }`,
-    }),
-    towers.length
-  );
-  const m = new THREE.Matrix4();
-  towers.forEach(([x, z, w, d, h], i) => mesh.setMatrixAt(i, m.makeScale(w, h, d).setPosition(x, 0, z)));
-  mesh.frustumCulled = false;
-
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2),
-    new THREE.ShaderMaterial({
-      uniforms: sky,
-      vertexShader: /* glsl */ `
-        varying vec2 vAt; varying float vDist;
-        void main() { vAt = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.); vDist = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uMid, uHorizon; uniform float uNight, uTime;
-        varying vec2 vAt; varying float vDist;
-        float hash(float n) { return fract(sin(n * 91.7) * 43758.5453); }
-        void main() {
-          vec3 c = vec3(.012, .02, .024) + uHorizon * .05;
-          float road = smoothstep(47., 45., abs(vAt.x));
-          c = mix(c, vec3(.018, .026, .03) + uHorizon * .035, road);
-          // Six lanes: headlights come towards us on the left, tail lights leave on the right.
-          float lane = floor(vAt.x / 14.), x = fract(vAt.x / 14.) - .5, dir = vAt.x < 0. ? 1. : -1.;
-          float run = vAt.y - dir * uTime * (34. + hash(lane) * 16.), slot = floor(run / 46.);
-          float z = fract(run / 46.) - .5, car = step(.42, hash(slot + lane * 37.));
-          float blur = fwidth(vAt.x / 14.) * .5;
-          float beam = exp(-pow(abs(abs(x) - .13) / (.045 + blur), 2.)) * exp(-pow(z / .075, 2.));
-          c += (dir > 0. ? vec3(1., .9, .72) : vec3(1., .13, .06)) * beam * car * road * mix(.35, 1., uNight);
-          float line = step(.47, abs(x)) * step(.5, fract(vAt.y / 16.)) * (1. - smoothstep(200., 700., vDist));
-          c += vec3(.12, .15, .15) * line * road;
-          c += vec3(1., .62, .3) * exp(-abs(abs(vAt.x) - 56.) * .16) * pow(.5 + .5 * cos(vAt.y * .125), 10.) * .3 * uNight; // street lamps
-          c = mix(c, mix(uHorizon, uMid, .3), smoothstep(250., 3300., vDist) * .97);
-          gl_FragColor = vec4(c, 1.);
-          #include <colorspace_fragment>
-        }`,
-    })
-  );
-  group.add(mesh, ground);
+  group.add(createTowers(phone, random), createStreet(phone, random));
   return group;
 }
 
@@ -129,11 +37,12 @@ export function createBranch() {
       uniforms: { uTime: sky.uTime, uColor: { value: new THREE.Color(color) } },
       vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
       fragmentShader: /* glsl */ `
+        #include <common>
         uniform float uTime; uniform vec3 uColor; varying vec2 vUv;
         void main() {
           float pulse = pow(.5 + .5 * sin(vUv.x * 60. - uTime * 2.6), 14.);
-          gl_FragColor = vec4(uColor * (.62 + pulse * .7) + pulse * .25, 1.);
-          #include <colorspace_fragment>
+          gl_FragColor = vec4(uColor * (1.1 + pulse * 5.) + pulse * .6, 1.);
+          #include <tonemapping_fragment>
         }`,
     });
   group.add(new THREE.Mesh(new THREE.TubeGeometry(main, 500, 1.1, 12), light("#5fd0de")));

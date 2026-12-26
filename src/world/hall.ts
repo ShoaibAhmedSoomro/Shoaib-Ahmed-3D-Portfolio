@@ -28,6 +28,7 @@ export function createHall() {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
+        #include <common>
         uniform float uTime;
         varying vec3 vPos, vSide; varying float vDist, vMirror; flat varying float vId;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -63,20 +64,21 @@ export function createHall() {
             float on = i == 0 ? 1. : step(.45, fract(k * 31. + uTime * (.3 + k * 2.)));
             float led = box(u, vec2(7.9 + float(i) * .62, .4), vec2(8.2 + float(i) * .62, .62)) * inside;
             vec3 tint = i == 0 ? vec3(.2, .95, .55) : vec3(.3, .85, 1.);
-            c += tint * led * (.12 + on * .95) * step(.12, seed);
+            c += tint * led * (.15 + on * 3.4) * step(.12, seed);
           }
           c *= mix(.35, 1., aisle);
           float z = vId * ${PITCH.toFixed(1)} - vPos.z, wave = fract(uTime * .1) * 1100.;
           c += vec3(.03, .16, .19) * exp(-abs(z - wave) * .06) * server * aisle; // a pulse of traffic
           c *= mix(1., .28, vMirror) * exp(-vDist * .0035);
           c += vec3(.010, .034, .041) * (1. - exp(-vDist * .0024));
-          gl_FragColor = vec4(c, 1.);
-          #include <colorspace_fragment>
+          c *= mix(.45, 1.15, smoothstep(0., 5., up + 12.)) * (.86 + .28 * hash(floor(vec2(p.x * 3., p.y * 40.)) + vId)); // floor shade, brushed doors
+          gl_FragColor = vec4(c * 1.25, 1.);
+          #include <tonemapping_fragment>
         }`,
     }),
     ROWS * 4
   );
-  const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(7, 0.25, 1.1), new THREE.MeshBasicMaterial({ color: "#8fb6b8", fog: false }), ROWS);
+  const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(7, 0.25, 1.1), new THREE.MeshBasicMaterial({ color: new THREE.Color("#bfe4e6").multiplyScalar(3.5), fog: false }), ROWS);
   for (let i = 0; i < ROWS; i++) {
     const z = 20 - i * PITCH;
     [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([x, y], s) => racks.setMatrixAt(i * 4 + s, m.makeTranslation(x * 23, y * 12.1, z)));

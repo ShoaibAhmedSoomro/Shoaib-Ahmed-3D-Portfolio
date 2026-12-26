@@ -18,11 +18,22 @@ export const loadHead = (loader: GLTFLoader) =>
 
 // The portrait already contains its own light, so skin is shown mostly as
 // photographed (uGlow follows the scene's lights-on fade) plus a little live light.
+/** Light arriving from behind him; the room sets it from the sky. */
+export const rimLight = new THREE.Color(0);
 const uniforms = {
+  uRim: { value: rimLight },
   uGlow: { value: 0 },
   uBlink: { value: 0 },
   uBrow: { value: 0 },
 };
+
+// Fresnel rim, plus light that has travelled through thin skin and come out red (a cheap subsurface scatter).
+const RIM = (skin: string) => /* glsl */ `
+{
+  float graze = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+  outgoingLight += uRim * (pow(graze, 4.) * .16 + pow(graze, 1.7) * vec3(1., .3, .14) * ${skin});
+}
+#include <opaque_fragment>`;
 
 // p is the position in portrait pixels; eyelid curves were measured there.
 const FACE_MAP = /* glsl */ `
@@ -66,7 +77,8 @@ function photoMaterial(options: THREE.MeshStandardMaterialParameters, part: "fac
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, { uSize: { value: size } });
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uGlow, uBlink, uBrow; varying vec3 vFace;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRim; uniform float uGlow, uBlink, uBrow; varying vec3 vFace;")
+      .replace("#include <opaque_fragment>", RIM({ face: ".02", neck: ".03", ear: ".2", hand: ".07" }[part]))
       .replace("#include <emissivemap_fragment>", part === "hand" ? "totalEmissiveRadiance += diffuseColor.rgb * uGlow * .72; diffuseColor.rgb *= .55;" : "totalEmissiveRadiance += diffuseColor.rgb * uGlow; diffuseColor.rgb *= .3;")
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= .08; reflectedLight.indirectSpecular *= .08;");
     if (part !== "hand") shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", { face: FACE_MAP, neck: NAPE, ear: EAR }[part]);
@@ -290,7 +302,8 @@ function dressTorso(body: THREE.SkinnedMesh) {
   const suit = new THREE.MeshStandardMaterial({ ...suitTextures(), bumpScale: 3, roughness: 0.8, vertexColors: true, side: THREE.DoubleSide });
   suit.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;").replace("#include <normal_fragment_maps>", CLOTH);
+    shader.uniforms.uRim = uniforms.uRim;
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; uniform vec3 uRim;").replace("#include <opaque_fragment>", RIM("0.")).replace("#include <normal_fragment_maps>", CLOTH);
   };
   body.material = suit;
 }
