@@ -1,12 +1,8 @@
 import { lazy, Suspense, useEffect } from "react";
-import "./styles/App.css";
-
-const CharacterModel = lazy(() => import("./components/Character/Scene"));
-const MainContainer = lazy(() => import("./components/MainContainer"));
-import { LoadingProvider, useLoading } from "./context/LoadingProvider";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
+import Page from "./components/Page";
 
-const Fallback = () => <div style={{ minHeight: "100vh" }} aria-hidden="true" />;
+const World = lazy(() => import("./world/World"));
 
 const LoadError = () => (
   <main role="alert" style={{ minHeight: "100vh", display: "grid", placeContent: "center", gap: "1rem", padding: "2rem", textAlign: "center" }}>
@@ -19,32 +15,21 @@ const LoadError = () => (
   </main>
 );
 
-// The 3D scene normally completes the loading bar; without it, open the site anyway.
-const NoCharacter = () => {
-  const { setLoading } = useLoading();
-  useEffect(() => {
-    document.body.classList.add("no-character");
-    setLoading(100);
-  }, [setLoading]);
+// Without WebGL the page stands on its own: a painted sky and the project pictures inline.
+const NoWorld = () => {
+  useEffect(() => document.documentElement.classList.add("no-world"), []);
   return null;
 };
 
-const App = () => {
-  return (
-    <ErrorBoundary fallback={<LoadError />}>
-      <LoadingProvider>
-        <Suspense fallback={<Fallback />}>
-          <MainContainer>
-            <ErrorBoundary fallback={<NoCharacter />}>
-              <Suspense fallback={null}>
-                <CharacterModel />
-              </Suspense>
-            </ErrorBoundary>
-          </MainContainer>
-        </Suspense>
-      </LoadingProvider>
+const App = () => (
+  <ErrorBoundary fallback={<LoadError />}>
+    <ErrorBoundary fallback={<NoWorld />}>
+      <Suspense fallback={null}>
+        <World />
+      </Suspense>
     </ErrorBoundary>
-  );
-};
+    <Page />
+  </ErrorBoundary>
+);
 
 export default App;

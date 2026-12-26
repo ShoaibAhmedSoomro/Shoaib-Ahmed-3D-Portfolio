@@ -3,22 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark light" />
-    <script>
-      // Apply the saved (or OS) theme before first paint to avoid a flash.
-      (function () {
-        var t;
-        try { t = localStorage.getItem("theme"); } catch (e) {}
-        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        document.documentElement.dataset.theme = t;
-      })();
-    </script>
+    <meta name="color-scheme" content="dark" />
     <title>Shoaib Ahmed | AI &amp; Full-Stack Developer</title>
     <meta name="description" content="Portfolio of Shoaib Ahmed, AI and full-stack developer working for Asico Real Estate (Dubai). Builds AI agents, WhatsApp and voice automation, and web apps with React, Node.js and Python." />
     <meta name="keywords" content="Shoaib Ahmed, AI Developer, Full-Stack Developer, AI Agents, WhatsApp Automation, React, Node.js, Python, Google Cloud, Linux, Portfolio, Pakistan, Dubai" />
     <meta name="author" content="Shoaib Ahmed" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="theme-color" content="#0b080c" />
+    <meta name="theme-color" content="#040b11" />
     <link rel="canonical" href="https://shoaibahmedsoomro.eu.cc/" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt" />
 
@@ -30,12 +21,12 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
-    <!-- Fonts: Bricolage Grotesque (headings), Plus Jakarta Sans (body), JetBrains Mono (labels) -->
+    <!-- Font: Archivo, one variable family from normal to expanded -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=JetBrains+Mono:wght@300..700&family=Plus+Jakarta+Sans:wght@200..800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&display=swap"
     />
 
     <!-- Open Graph -->
