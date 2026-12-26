@@ -1,4 +1,4 @@
-// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-2.glb.
+// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-3.glb.
 // Run: node scripts/build-me.mjs   (distance fields -> surface nets -> quantised GLB)
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert";
@@ -9,7 +9,7 @@ const smax = (a, b, k) => -smin(-a, -b, k);
 
 // Head: a grid wrapped around the measured outline, so its front view is the portrait's silhouette.
 // Head units: 100 px of the portrait = 1, origin between the eyes. Clothes use the character's own units.
-const { outline, depth, origin, ears, neck: neckBox } = JSON.parse(readFileSync(new URL("me-measurements.json", import.meta.url)));
+const { outline, depth, origin, ears, neck: neckBox, torso } = JSON.parse(readFileSync(new URL("me-measurements.json", import.meta.url)));
 const ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 // Monotone cubic through table rows [y, ...values]: smooth, and never overshoots a measurement.
 function curve(rows, col) {
@@ -54,8 +54,9 @@ function headPoint(u, v) {
   return [(x - origin[0]) / 100, (origin[1] - y) / 100, z];
 }
 // The site's camera shrinks what lies further back. Undo that, so its front view is the photo itself.
-const HEAD = { scale: 0.85, y: 13.2, z: -0.12 }, CAMERA = 24.7, FACE = 0.73; // keep in step with dressCharacter.ts and Scene.tsx
-const unshrink = ([x, y, z], cy = HEAD.y) => { const k = (CAMERA - z) / (CAMERA - FACE); return [x * k, cy + (y - cy) * k, z]; };
+const HEAD = { scale: 0.78, y: 13.08, z: -0.12 }, CAMERA = 24.7, FACE = 0.73; // keep HEAD in step with dressCharacter.ts
+const NECK = { scale: 0.85, y: 13.2 }; // how the portrait is laid on the neck
+const unshrink = ([x, y, z], cy = NECK.y) => { const k = (CAMERA - z) / (CAMERA - FACE); return [x * k, cy + (y - cy) * k, z]; };
 const unshrinkHead = ([x, y, z]) => { const p = unshrink([x, y, HEAD.z + z * HEAD.scale], 0); return [p[0], p[1], z]; };
 
 // Ear: a curved plate with a rolled rim, bowl, ridge, tragus and lobe, 28 degrees off the head.
@@ -69,7 +70,8 @@ const ear = (cx, cy, half, s) => (x, y, z) => {
 const throat = curve([[-12.9, 0.05], [-12.2, 0.1], [-11.9, 0.17], [-11.6, 0.32], [-11.4, 0.42], [-11.2, 0.53], [-10.9, 0.605], [-10.7, 0.64]], 1);
 const neck = (u, v) => {
   const a = (u - 0.5) * 2 * Math.PI, y = 12.9 - 2.15 * v, f = throat(-y), c = Math.cos(a);
-  return unshrink([0.01 + (0.616 + 0.1 * ss(11.7, 11, y)) * Math.sin(a), y, (f - 1.03) / 2 + ((f + 1.03) / 2) * Math.sign(c) * abs(c) ** 0.85]);
+  const b = 0.86 + 0.17 * ss(12.7, 12.25, y);
+  return unshrink([0.01 + (0.55 + 0.066 * ss(12.35, 11.8, y) + 0.1 * ss(11.7, 11, y)) * Math.sin(a), y, (f - b) / 2 + ((f + b) / 2) * Math.sign(c) * abs(c) ** 0.92]);
 };
 
 // Cloth: a strip lofted through rows of [inner, middle, outer] points, from the front round to the back of the neck.
@@ -100,13 +102,21 @@ const jacket = strip([
   [[0.46, 12.21, -0.99], [0.56, 12.03, -1.1], [0.74, 11.6, -1.07]],
   [[0, 12.24, -1.2], [0, 12.02, -1.29], [0, 11.55, -1.15]],
 ], 0.02);
-// Shirt front, lying just over the torso, open at the throat.
-const chest = curve([[-11.6, 0.32], [-11.4, 0.45], [-11.2, 0.53], [-11, 0.58], [-10.8, 0.62], [-10.4, 0.67], [-10, 0.71], [-8.6, 0.715]], 1);
-const open = curve([[-11.5, 0.39], [-11.37, 0.285], [-11.25, 0.18], [-11.14, 0.1], [-11, 0.045], [-10.8, 0], [-10, 0]], 1);
-const hem = curve([[-11.5, 0.66], [-11.15, 0.62], [-10.8, 0.54], [-10.4, 0.43]], 1); // under the lapels
+// Shirt and lapels lie on the measured jacket body.
+const depths = Array.from({ length: 14 }, (_, i) => curve(torso, i + 1));
+const chest = (x, y) => { const q = min(abs(x) * 10, 12.999), i = Math.floor(q); return mix(depths[i](-y), depths[i + 1](-y), q - i); };
+const open = curve([[-11.5, 0.39], [-11.37, 0.285], [-11.25, 0.18], [-11.14, 0.1], [-11, 0.045], [-10.8, 0], [-8, 0]], 1);
+const fold = curve([[-11.5, 0.6], [-11.1, 0.585], [-10.7, 0.53], [-10, 0.335], [-9.3, 0.14], [-8.8, 0.02], [-8.6, 0.02]], 1); // where the lapel turns back
 const shirt = (s) => (u, v) => {
-  const y = 11.45 - 1.05 * v, a = open(-y), b = hem(-y), x = s > 0 ? mix(a, b, u) : mix(-b, -a, u), roll = 0.02 * ss(0, 0.05, abs(x) - a) * ss(10.4, 10.8, y);
-  return unshrink([x, y, chest(-y) - 0.1 * x * x + 0.015 * ss(10.4, 10.7, y) + 0.004 + roll]);
+  const y = 11.45 - 2.65 * v, a = open(-y) - (s > 0 ? 0.04 * ss(10.95, 10.8, y) : 0), b = max(a, fold(-y) + 0.05), x = s > 0 ? mix(a, b, u) : mix(-b, -a, u);
+  const roll = 0.02 * ss(0, 0.05, abs(x) - a) * ss(10.4, 10.8, y), placket = 0.012 * ss(0.075, 0.06, abs(x)) * ss(10.95, 10.8, y) * (s > 0 ? 1.4 : 0);
+  return unshrink([x, y, chest(x, y) + 0.02 + roll + placket]);
+};
+const edge = curve([[0, 1.07], [0.1, 1.04], [0.45, 0.72], [0.8, 0.26], [1, 0.05]], 1);
+const lapel = (s) => (u, v) => {
+  const w = s > 0 ? u : 1 - u, y0 = mix(11.21, 8.78, v), y1 = mix(11.06, 8.68, v), x = mix(fold(-y0), edge(v), w), y = mix(y0, y1, w);
+  const puff = Math.sqrt(clamp(w * 9) * clamp((1 - w) * 16) * clamp(v * 30) * clamp((1 - v) * 30));
+  return unshrink([x * s, y, chest(x, y) + 0.004 + (0.05 + 0.035 * (1 - w)) * puff]);
 };
 
 function surface(f, lo, hi, h) {
@@ -138,8 +148,10 @@ const parts = {
   neck: grid(64, 40, neck, false),
   collar: grid(120, 28, collar),
   jacket: grid(120, 28, jacket),
-  shirtL: grid(24, 40, shirt(-1), false),
-  shirtR: grid(24, 40, shirt(1), false),
+  shirtL: grid(32, 80, shirt(-1), false),
+  shirtR: grid(32, 80, shirt(1), false),
+  lapelL: grid(24, 60, lapel(-1), false),
+  lapelR: grid(24, 60, lapel(1), false),
 };
 // The grid is squeezed towards crown and chin; v in the texture stays linear in photo rows.
 for (let i = 1; i < parts.head.UV.length; i += 2) parts.head.UV[i] = 0.5 - Math.cos(parts.head.UV[i] * Math.PI) / 2;
@@ -151,8 +163,8 @@ for (const [name, [x0, y0, x1, y1, u0, v0, du, dv]] of Object.entries(ears)) {
 }
 // The neck wears the photo straight from the front.
 parts.neck.UV = Array.from({ length: parts.neck.P.length / 3 }, (_, i) => {
-  const [x, y, z] = parts.neck.P.slice(i * 3, i * 3 + 3), k = (CAMERA - z) / (CAMERA - FACE), [x0, y0, x1, y1] = neckBox, px = 100 / HEAD.scale;
-  return [clamp((origin[0] + (x / k) * px - x0) / (x1 - x0)), clamp((origin[1] - ((y - HEAD.y) / k) * px - y0) / (y1 - y0))];
+  const [x, y, z] = parts.neck.P.slice(i * 3, i * 3 + 3), k = (CAMERA - z) / (CAMERA - FACE), [x0, y0, x1, y1] = neckBox, px = 100 / NECK.scale;
+  return [clamp((origin[0] + (x / k) * px - x0) / (x1 - x0)), clamp((origin[1] - ((y - NECK.y) / k) * px - y0) / (y1 - y0))];
 }).flat();
 // Self-check: the face's front silhouette must stay within half a pixel of the measurements.
 for (const [y, L, Rr] of outline) { const v = (y - top) / (bottom - top); assert(abs(headPoint(0.25, v)[0] * 100 + origin[0] - L) < 0.5 && abs(headPoint(0.75, v)[0] * 100 + origin[0] - Rr) < 0.5, `outline at ${y}`); }
@@ -176,5 +188,5 @@ json.buffers.push({ byteLength: offset });
 let text = JSON.stringify(json); text += " ".repeat((4 - (text.length % 4)) % 4);
 const u32 = (...v) => Buffer.from(new Uint32Array(v).buffer), bin = Buffer.concat(chunks);
 const glb = Buffer.concat([u32(0x46546c67, 2, 28 + text.length + bin.length, text.length, 0x4e4f534a), Buffer.from(text), u32(bin.length, 0x4e4942), bin]);
-writeFileSync(new URL("../public/models/me-head-2.glb", import.meta.url), glb);
-console.log("me-head-2.glb", (glb.length / 1024).toFixed(0), "KB");
+writeFileSync(new URL("../public/models/me-head-3.glb", import.meta.url), glb);
+console.log("me-head-3.glb", (glb.length / 1024).toFixed(0), "KB");

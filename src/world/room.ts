@@ -110,6 +110,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   let mixer: THREE.AnimationMixer | undefined;
   let head: THREE.Object3D | undefined;
   let neck: THREE.Object3D | undefined;
+  let hands: THREE.Object3D[] = [];
   let screenGlow: THREE.MeshStandardMaterial | undefined;
   let monitor: THREE.Object3D | undefined;
   // What he is working on: the code editor, live, which the camera then flies into.
@@ -124,6 +125,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       const character = gltf.scene;
       head = character.getObjectByName("spine006");
       neck = character.getObjectByName("spine005");
+      hands = ["handL", "handR"].map((name) => character.getObjectByName(name)!);
       const ground = character.getObjectByName("ground");
       if (ground) ground.visible = false;
       // The rig's white desk and chair glare at night.
@@ -181,6 +183,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       neck.rotation.x = lerp(0.6, neck.userData.rest ?? (neck.userData.rest = neck.rotation.x), looking);
     }
     mixer?.update(delta);
+    for (const hand of hands) hand.scale.setScalar(0.88); // the rig animates its cartoon-sized hands back to full size
   };
   return { group, ready, lightsOn, update, pointer, display };
 }
