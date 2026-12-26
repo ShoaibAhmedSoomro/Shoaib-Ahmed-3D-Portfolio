@@ -11,8 +11,8 @@ const REPLACED = ["Plane007", "hair", "Ear001", "Eyebrow", "EYEs001", "Neck"];
 
 export const loadHead = (loader: GLTFLoader) =>
   Promise.all([
-    loader.loadAsync("/models/me-head-4.glb"),
-    new THREE.TextureLoader().loadAsync("/models/me-skin-3.webp"),
+    loader.loadAsync("/models/me-head-5.glb"),
+    new THREE.TextureLoader().loadAsync("/models/me-skin-4.webp"),
     new THREE.TextureLoader().loadAsync("/models/me-neck-2.webp"),
   ]);
 
@@ -67,11 +67,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .65, .7), step(vFace.y, 11.8)
 float fuzz = fract(sin(dot(floor(vec2(atan(vFace.x, vFace.z + .1) * 230., vFace.y * 80.)), vec2(12.9, 78.2))) * 43758.5);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012, .009, .008), back * smoothstep(.1, 1., smoothstep(12.25, 12.58, vFace.y) + (fuzz - .5) * .35));`;
 
-// The photo only knows the ear from the front. Seen from the side it is plain skin, shaded by the sculpted folds.
-const EAR = /* glsl */ `
-#include <map_fragment>
-diffuseColor.rgb = mix(vec3(.6, .3, .185) * pow(vec3(vShade), vec3(1., 1.5, 1.6)), diffuseColor.rgb * vec3(.93, .82, .74), smoothstep(.88, .98, vFrontal));`;
-
 function photoMaterial(options: THREE.MeshStandardMaterialParameters, part: "face" | "ear" | "neck" | "hand", size = 1) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.7, toneMapped: false, ...options });
   material.onBeforeCompile = (shader) => {
@@ -81,20 +76,11 @@ function photoMaterial(options: THREE.MeshStandardMaterialParameters, part: "fac
       .replace("#include <opaque_fragment>", RIM({ face: ".02", neck: ".03", ear: ".2", hand: ".07" }[part]))
       .replace("#include <emissivemap_fragment>", part === "hand" ? "totalEmissiveRadiance += diffuseColor.rgb * uGlow * .72; diffuseColor.rgb *= .55;" : "totalEmissiveRadiance += diffuseColor.rgb * uGlow; diffuseColor.rgb *= .3;")
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= .08; reflectedLight.indirectSpecular *= .08;");
-    if (part !== "hand") shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", { face: FACE_MAP, neck: NAPE, ear: EAR }[part]);
+    if (part === "face" || part === "neck") shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", part === "face" ? FACE_MAP : NAPE);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vFace; uniform float uSize;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFace = position * uSize;");
   };
-  if (part === "ear") {
-    const base = material.onBeforeCompile;
-    material.onBeforeCompile = (shader, renderer) => {
-      base(shader, renderer);
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float _shade; varying float vShade, vFrontal;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShade = _shade; vFrontal = normalize((inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz - position).z;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vShade, vFrontal;");
-    };
-  }
   material.customProgramCacheKey = () => "me-" + part;
   return material;
 }
@@ -257,7 +243,7 @@ function haircut(head: THREE.Mesh, face: THREE.Texture) {
         float row = 266. - vFace.y * 100.;
         float dark = 1. - smoothstep(.02, .075, dot(under, vec3(.33)));
         float scalp = dark * max(smoothstep(215., 195., row), smoothstep(.45, .2, vFace.z)) * smoothstep(338., 318., row);
-        scalp *= smoothstep(.3, .42, length((vec3(abs(vFace.x), vFace.yz) - vec3(.95, -.34, -.1)) * vec3(.6, .75, 1.))); // no strands through the ears
+        scalp *= smoothstep(.3, .42, length((vec3(abs(vFace.x), vFace.yz) - vec3(1.05, -.33, -.28)) * vec3(.6, .72, .95))); // no strands through the ears
         // Straight strands: combed down at the sides, forward on top, each a long thin cell.
         vec3 lean = vFace + vec3(sin(vFace.y * 9. + vFace.z * 7.) * .012, 0., 0.);
         bool above = vFace.y + (hash(floor(vFace * 60.)) - .5) * .3 > .95;

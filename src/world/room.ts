@@ -155,7 +155,8 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       monitor?.add(face);
       screenGlow = (character.getObjectByName("screenlight") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
       screenGlow?.emissive.set("#8fe3f0");
-      if (screenGlow) screenGlow.transparent = true;
+      // Its own halo is enough: keep it out of the bloom channel (alpha), or it veils his face.
+      if (screenGlow) Object.assign(screenGlow, { transparent: true, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
       character.traverse((child) => {
         const mesh = child as THREE.Mesh;
         // His face keeps the light it was photographed in, so it throws shadows but takes none.

@@ -1,5 +1,5 @@
-// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-4.glb.
-// Run: node scripts/build-me.mjs   (distance fields -> surface nets -> quantised GLB)
+// Sculpts the portfolio character's head, ears, neck, shirt and jacket collar, and writes public/models/me-head-5.glb.
+// Run: node scripts/build-me.mjs [points.json for the texture script]   (distance fields -> surface nets -> quantised GLB)
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert";
 const { sqrt, abs, min, max, hypot, ceil } = Math;
@@ -9,7 +9,7 @@ const smax = (a, b, k) => -smin(-a, -b, k);
 
 // Head: a grid wrapped around the measured outline, so its front view is the portrait's silhouette.
 // Head units: 100 px of the portrait = 1, origin between the eyes. Clothes use the character's own units.
-const { outline, depth, origin, ears, neck: neckBox, torso } = JSON.parse(readFileSync(new URL("me-measurements.json", import.meta.url)));
+const { outline, depth, origin, ears, neck: neckBox, torso, profile, ear: earShape } = JSON.parse(readFileSync(new URL("me-measurements.json", import.meta.url)));
 const ss = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 // Monotone cubic through table rows [y, ...values]: smooth, and never overshoots a measurement.
 function curve(rows, col) {
@@ -33,6 +33,11 @@ const relief = (x0, y, x = x0 + 1.5) =>
   0.07 * g(x, y, 404, 345, 36, 17) + 0.03 * (g(x, y, 404, 341, 26, 5) + g(x, y, 404, 354, 22, 5)) -
   0.04 * g(x, y, 404, 369, 26, 7) + 0.05 * g(x, y, 404, 395, 26, 13);
 
+// The real profile: whatever the forms above miss along the middle of the face is made up here, fading out to the cheeks.
+const middle = curve(profile, 1), reach = curve([[160, 60], [240, 45], [262, 12], [290, 12], [303, 15], [314, 17], [322, 20], [330, 30], [350, 34], [369, 34], [390, 38], [412, 45]], 1);
+const missing = (y) => (y < 165 || y > 412 ? 0 : (middle(y) - front(y) - relief(402, y)) * ss(165, 175, y) * ss(412, 408, y));
+const cheek = curve([[117, 0.86], [250, 0.86], [285, 0.74], [350, 0.74], [385, 0.8], [418, 0.86]], 1);
+
 function grid(cols, rows, at, closed = true) {
   const P = [], N = [], UV = [], I = [], e = 1e-3;
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
@@ -50,7 +55,7 @@ const [top, bottom] = [outline[0][0], outline.at(-1)[0]];
 function headPoint(u, v) {
   const y = top + (bottom - top) * v, a = (u - 0.5) * 2 * Math.PI, L = left(y), R = right(y);
   const x = (L + R) / 2 + ((R - L) / 2) * Math.sin(a), c = Math.cos(a), s = side(y);
-  const z = c > 0 ? s + (front(y) - s) * Math.pow(c, 0.86) + relief(x, y) * ss(0.1, 0.5, c) : s + (s - back(y)) * c;
+  const z = c > 0 ? s + (front(y) - s) * Math.pow(c, cheek(y)) + (relief(x, y) + missing(y) * Math.exp(-((abs(x - 403.5) / reach(y)) ** 2.4))) * ss(0.1, 0.5, c) : s + (s - back(y)) * c;
   return [(x - origin[0]) / 100, (origin[1] - y) / 100, z];
 }
 // The site's camera shrinks what lies further back. Undo that, so its front view is the photo itself.
@@ -59,38 +64,30 @@ const NECK = { scale: 0.85, y: 13.2 }; // how the portrait is laid on the neck
 const unshrink = ([x, y, z], cy = NECK.y) => { const k = (CAMERA - z) / (CAMERA - FACE); return [x * k, cy + (y - cy) * k, z]; };
 const unshrinkHead = ([x, y, z]) => { const p = unshrink([x, y, HEAD.z + z * HEAD.scale], 0); return [p[0], p[1], z]; };
 
-// Ear: a thin plate 28 degrees off the head, tapering to the lobe, with its folds as height above the plate.
-// u runs from the face (0) to the back rim, w from lobe (-1) to top (1).
-const folds = (u, w) => {
-  const q = (cu, cw, su, sw) => Math.exp(-(((u - cu) / su) ** 2) - ((w - cw) / sw) ** 2), ring = (r, at, wide) => Math.exp(-(((r - at) / wide) ** 2));
-  const c = 0.21 + 0.01 * w, e = hypot((u - c) / (0.228 * (1 - 0.14 * ss(-0.1, -1, w))), w), t = clamp((u - 0.09) / 0.1), crus = hypot(u - 0.09 - 0.1 * t, (w - 0.24 + 0.2 * t * t) * 0.37);
-  const h = 0.075 * ring(e, 0.86, 0.1) * ss(-0.75, -0.35, w) * mix(ss(0, 0.3, w), 1, ss(-0.08, 0.04, u - c)) // helix
-    + 0.032 * ring(crus, 0, 0.035) + 0.055 * ring(hypot((u - 0.17) / 0.13, (w + 0.02) / 0.56), 1, 0.17) * ss(0.12, 0.2, u) * ss(-0.65, -0.35, w) // its root, antihelix
-    + 0.15 * clamp(1 - u / 0.3) * ss(-0.03, 0.1, u) * Math.exp(-((w / 0.8) ** 4)) // the bowl stays clear of the head
-    - 0.055 * Math.exp(-(hypot((u - 0.14) / 0.1, (w + 0.08) / 0.36) ** 4)) // bowl
-    + 0.05 * q(0.03, -0.1, 0.035, 0.14) + 0.045 * q(0.16, -0.48, 0.05, 0.1) + 0.03 * q(0.2, -0.82, 0.1, 0.2); // tragus, antitragus, lobe
-  return { h, e };
+// Ear: a thin plate with the outline and folds traced from a side photo, as height above its own plane.
+const segment = (p, a, b) => { const [x, y] = [b[0] - a[0], b[1] - a[1]], t = clamp(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y)); return hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t); };
+const path = (p, line) => line.slice(1).reduce((d, b, i) => min(d, segment(p, line[i], b)), 9);
+const inside = (p, loop) => {
+  let odd = false, d = 9;
+  loop.forEach((b, i) => { const a = loop.at(i - 1); d = min(d, segment(p, a, b)); if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) odd = !odd; });
+  return odd ? -d : d;
 };
-const earSpace = (cx, cy, half, s) => (x, y, z) => {
-  const X = (x - cx) * s, Z = -(z + 0.06), c = Math.cos(0.5), k = Math.sin(0.5);
-  return [X * k + Z * c, (y - cy) / half, X * c - Z * k];
-};
-const ear = (...at) => (x, y, z) => {
-  const [u, w, n] = earSpace(...at)(x, y, z), { h, e } = folds(u, w);
-  return smax(abs(n - h) * 0.8 - 0.022, (e - 1) * 0.2, 0.03);
-};
-// How much light reaches each point of the ear: hollows and the ear canal are dark, ridges bright.
-const earShade = (...at) => (x, y, z) => {
-  const [u, w, n] = earSpace(...at)(x, y, z), { h } = folds(u, w);
-  let around = 0;
-  for (let i = 0; i < 12; i++) around += folds(u + 0.06 * Math.cos(i * 0.5236), w + 0.16 * Math.sin(i * 0.5236)).h / 12;
-  return mix(0.72, clamp(0.84 + (h - around) * 9 - 0.5 * Math.exp(-(((u - 0.085) / 0.04) ** 2) - ((w + 0.1) / 0.13) ** 2), 0.22, 1), ss(-0.03, 0.02, n - h));
+// Rounds the corners of a traced line (Chaikin).
+const round = (line, closed) => { for (let k = 0; k < 2; k++) line = line.flatMap((a, i) => { const b = line[(i + 1) % line.length]; return !closed && i === line.length - 1 ? [a] : [[0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]]; }); return line; };
+const [rim, helix, antihelix, bowl] = [round(earShape.outline, true), round(earShape.helix), round(earShape.antihelix), round(earShape.bowl, true)];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const earSpace = (at, s) => (x, y, z) => { const d = [(x - at[0]) * s, y - at[1], z - at[2]]; return [dot(d, earShape.u), dot(d, earShape.w), dot(d, earShape.n)]; };
+const ear = (...of) => (x, y, z) => {
+  const [u, w, n] = earSpace(...of)(x, y, z), p = [u, w], bump = (d, wide) => Math.exp(-((d / wide) ** 2));
+  const h = -0.045 + 0.062 * bump(path(p, helix), 0.034) + 0.05 * bump(path(p, antihelix), 0.04) - 0.075 * ss(0.02, -0.06, inside(p, bowl))
+    + 0.05 * bump(hypot(u, (w + 0.035) * 0.7), 0.035) + 0.03 * bump(hypot(u - 0.14, w + 0.27), 0.09); // tragus, lobe
+  return smax(abs(n - h) * 0.8 - 0.02, inside(p, rim) * 0.9, 0.03);
 };
 // Neck: upright under the jaw, leaning forward into the chest, flat in front like the throat.
 const throat = curve([[-12.9, 0.05], [-12.2, 0.1], [-11.9, 0.17], [-11.6, 0.32], [-11.4, 0.42], [-11.2, 0.53], [-10.9, 0.605], [-10.7, 0.64]], 1);
 const neck = (u, v) => {
   const a = (u - 0.5) * 2 * Math.PI, y = 12.9 - 2.15 * v, f = throat(-y), c = Math.cos(a);
-  const b = 0.86 + 0.17 * ss(12.7, 12.25, y);
+  const b = 0.9 + 0.13 * ss(12.3, 11.7, y);
   return unshrink([0.01 + (0.55 + 0.066 * ss(12.35, 11.8, y) - 0.05 * ss(11.7, 11.3, y)) * Math.sin(a), y, (f - b) / 2 + ((f + b) / 2) * Math.sign(c) * abs(c) ** mix(0.92, 0.55, ss(12, 11.3, y))]);
 };
 
@@ -162,11 +159,11 @@ function surface(f, lo, hi, h) {
   return { P, N, I };
 }
 
-const earAt = { earL: [-0.905, -0.35, 0.375, -1], earR: [0.895, -0.33, 0.37, 1] };
+const earAt = { earL: [earShape.left, -1], earR: [earShape.right, 1] };
 const parts = {
   head: grid(160, 140, (u, v) => unshrinkHead(headPoint(u, 0.5 - Math.cos(v * Math.PI) / 2))),
-  earL: surface(ear(...earAt.earL), [-1.3, -0.81, -0.7], [-0.7, 0.09, 0.25], 0.0135),
-  earR: surface(ear(...earAt.earR), [0.69, -0.79, -0.7], [1.29, 0.11, 0.25], 0.0135),
+  earL: surface(ear(...earAt.earL), [-1.32, -0.8, -0.72], [-0.8, 0.16, 0.16], 0.0125),
+  earR: surface(ear(...earAt.earR), [0.84, -0.78, -0.7], [1.36, 0.18, 0.18], 0.0125),
   neck: grid(64, 40, neck, false),
   collar: grid(120, 28, collar),
   jacket: grid(120, 28, jacket),
@@ -177,12 +174,22 @@ const parts = {
 };
 // The grid is squeezed towards crown and chin; v in the texture stays linear in photo rows.
 for (let i = 1; i < parts.head.UV.length; i += 2) parts.head.UV[i] = 0.5 - Math.cos(parts.head.UV[i] * Math.PI) / 2;
-for (const [name, [x0, y0, x1, y1, u0, v0, du, dv]] of Object.entries(ears)) {
+const flat = {}; // positions as the photos see them, for the texture script
+for (const [name, [u0, v0, du, dv]] of Object.entries(ears)) {
   const { P } = parts[name];
+  flat[name] = { P: [...P], N: parts[name].N, I: parts[name].I };
   parts[name].UV = [];
-  for (let i = 0; i < P.length; i += 3) parts[name].UV.push(u0 + du * clamp((P[i] * 100 + origin[0] - x0) / (x1 - x0)), v0 + dv * clamp((origin[1] - P[i + 1] * 100 - y0) / (y1 - y0)));
-  parts[name].shade = Array.from({ length: P.length / 3 }, (_, i) => earShade(...earAt[name])(...P.slice(i * 3, i * 3 + 3)));
-  for (let i = 0; i < P.length; i += 3) P.splice(i, 3, ...unshrinkHead(P.slice(i, i + 3)));
+  for (let i = 0; i < P.length; i += 3) {
+    const [u, w] = earSpace(...earAt[name])(...P.slice(i, i + 3));
+    parts[name].UV.push(u0 + du * clamp((w + 0.4) / 0.84), v0 + dv * clamp((u + 0.05) / 0.52));
+    P.splice(i, 3, ...unshrinkHead(P.slice(i, i + 3)));
+  }
+}
+if (process.argv[2]) {
+  const [cols, rows] = [256, 256];
+  flat.head = { P: Array.from({ length: (cols + 1) * (rows + 1) }, (_, i) => headPoint((i % (cols + 1)) / cols, Math.floor(i / (cols + 1)) / rows)).flat() };
+  for (const name of ["earL", "earR"]) flat[name].UV = parts[name].UV;
+  writeFileSync(process.argv[2], JSON.stringify(flat));
 }
 // The neck wears the photo straight from the front.
 parts.neck.UV = Array.from({ length: parts.neck.P.length / 3 }, (_, i) => {
@@ -194,7 +201,7 @@ for (const [y, L, Rr] of outline) { const v = (y - top) / (bottom - top); assert
 const chunks = [], json = { asset: { version: "2.0", generator: "build-me.mjs" }, extensionsUsed: ["KHR_mesh_quantization"], extensionsRequired: ["KHR_mesh_quantization"], scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], accessors: [], bufferViews: [], buffers: [] };
 let offset = 0;
 const view = (typed, target, byteStride) => { const b = Buffer.from(typed.buffer), pad = Buffer.alloc((4 - (b.length % 4)) % 4); json.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: b.length, target, ...(byteStride && { byteStride }) }); chunks.push(b, pad); offset += b.length + pad.length; return json.bufferViews.length - 1; };
-for (const [name, { P, N, I, UV, shade }] of Object.entries(parts)) {
+for (const [name, { P, N, I, UV }] of Object.entries(parts)) {
   const n = P.length / 3, m = P.reduce((a, v) => max(a, abs(v)), 0), p = new Int16Array(n * 4), q = new Int8Array(n * 4);
   assert(n > 100 && n < 65536, `${name}: ${n} vertices`);
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -202,15 +209,14 @@ for (const [name, { P, N, I, UV, shade }] of Object.entries(parts)) {
   const A = json.accessors.length;
   json.accessors.push({ bufferView: view(p, 34962, 8), componentType: 5122, normalized: true, count: n, type: "VEC3", min: lo, max: hi }, { bufferView: view(q, 34962, 4), componentType: 5120, normalized: true, count: n, type: "VEC3" }, { bufferView: view(new Uint16Array(I), 34963), componentType: 5123, count: I.length, type: "SCALAR" });
   if (UV) json.accessors.push({ bufferView: view(new Uint16Array(UV.map((v) => Math.round(v * 65535))), 34962), componentType: 5123, normalized: true, count: n, type: "VEC2" });
-  if (shade) json.accessors.push({ bufferView: view(new Float32Array(shade), 34962), componentType: 5126, count: n, type: "SCALAR" });
   json.scenes[0].nodes.push(json.nodes.length);
   json.nodes.push({ name, mesh: json.meshes.length, scale: [m, m, m] });
-  json.meshes.push({ name, primitives: [{ attributes: { POSITION: A, NORMAL: A + 1, ...(UV && { TEXCOORD_0: A + 3 }), ...(shade && { _SHADE: A + 4 }) }, indices: A + 2 }] });
+  json.meshes.push({ name, primitives: [{ attributes: { POSITION: A, NORMAL: A + 1, ...(UV && { TEXCOORD_0: A + 3 }) }, indices: A + 2 }] });
   console.log(name, n, "vertices");
 }
 json.buffers.push({ byteLength: offset });
 let text = JSON.stringify(json); text += " ".repeat((4 - (text.length % 4)) % 4);
 const u32 = (...v) => Buffer.from(new Uint32Array(v).buffer), bin = Buffer.concat(chunks);
 const glb = Buffer.concat([u32(0x46546c67, 2, 28 + text.length + bin.length, text.length, 0x4e4f534a), Buffer.from(text), u32(bin.length, 0x4e4942), bin]);
-writeFileSync(new URL("../public/models/me-head-4.glb", import.meta.url), glb);
-console.log("me-head-4.glb", (glb.length / 1024).toFixed(0), "KB");
+writeFileSync(new URL("../public/models/me-head-5.glb", import.meta.url), glb);
+console.log("me-head-5.glb", (glb.length / 1024).toFixed(0), "KB");

@@ -1,5 +1,6 @@
-"""Wraps the portrait around the head built by build-me.mjs -> public/models/me-skin-3.webp and me-neck-2.webp
-Run: python scripts/build-me-texture.py portrait.jpg   (needs numpy and opencv)"""
+"""Wraps the portrait around the head built by build-me.mjs -> public/models/me-skin-4.webp and me-neck-2.webp
+Run: python scripts/build-me-texture.py portrait.jpg [side-photos/ points.json]   (needs numpy and opencv)
+The side photos are named after the cameras in me-measurements.json; points.json comes from build-me.mjs."""
 import json, pathlib, sys
 import cv2, numpy as np
 
@@ -39,7 +40,7 @@ radius = np.sqrt(ys - rows[0, 0]) * 13 * 6
 flat = cv2.remap(flat / flat.std(), (600 + radius * np.sin(angle)).astype(np.float32), (600 + radius * np.cos(angle)).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
 top = (1 - step(132, 150, ys))[..., None]
 hair = hair * (1 - top) + (np.array([26, 23, 23], np.float32) + flat[..., None] * 9) * top
-skin = np.array([122, 153, 208], np.float32) + (strands(5, 5) * 2)[..., None]
+skin = np.array([122, 153, 208], np.float32) * (1 - 0.3 * step(362, 396, ys))[..., None] + (strands(5, 5) * 2)[..., None]
 Y = ys + strands(3, 3) * 2.5
 nape = 345 - 12 * step(100, 180, deg)
 grown = 1 - step(nape - 9, nape + 9, Y)                                  # hair above the nape line
@@ -73,15 +74,156 @@ def spread(image, keep):  # fill everything outside keep with the nearest kept c
         out[new], know[new] = soft[new], 1
     out[know == 0] = image[keep > 0].mean(0)
     return out
-# The real ears, with the background around them filled in with ear skin.
-for x0, y0, x1, y1, u0, v0, du, dv in m["ears"].values():
-    crop = photo[y0 * Z:y1 * Z, x0 * Z:x1 * Z].astype(np.uint8)
-    b, g_, r = [crop[..., c].astype(int) for c in range(3)]
-    keep = ((r - b) > 22) & (r > 120)
-    keep = cv2.erode(cv2.morphologyEx(keep.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7))), np.ones((5, 5)))
-    filled = spread(crop, keep)
-    ax, ay, aw, ah = (round(v) for v in (u0 * W, v0 * H, du * W, dv * H))
-    out[ay:ay + ah, ax:ax + aw] = cv2.resize(filled, (aw, ah), interpolation=cv2.INTER_CUBIC)
+# Side photos: every point of the head and ears looks itself up in the photos that saw it best, through their solved cameras.
+def side_photos(folder, points):
+    f = m["focal"]
+    shapes = {k: (np.array(v["P"], float).reshape(-1, 3), np.array(v["I"]).reshape(-1, 3) if "I" in v else None) for k, v in points.items()}
+    n = int(len(shapes["head"][0]) ** 0.5)
+    q = np.arange(n * n).reshape(n, n)
+    quads = np.concatenate([np.stack([q[:-1, :-1], q[1:, :-1], q[:-1, 1:]], -1).reshape(-1, 3), np.stack([q[:-1, 1:], q[1:, :-1], q[1:, 1:]], -1).reshape(-1, 3)])
+    shapes["head"] = (shapes["head"][0], quads)
+    eyes = []
+    for name, c in m["cameras"].items():
+        path = next(pathlib.Path(folder).glob(f"{name}.*"), None)
+        if path is None: continue
+        image = cv2.imdecode(np.fromfile(path, np.uint8), 1).astype(np.float32)
+        turn, move = cv2.Rodrigues(np.array(c[:3]))[0], np.array(c[3:])
+        def see(p, turn=turn, move=move):
+            v = p @ turn.T + move
+            d = np.maximum(-v[..., 2], 0.3)
+            return 480 + f * v[..., 0] / d, 640 - f * v[..., 1] / d, d
+        depth = np.full(image.shape[:2], 99, np.float32)
+        faces = []
+        for p, index in shapes.values():
+            x, y_, d = see(p)
+            faces.append((np.stack([x, y_], -1)[index], d[index].mean(1)))
+        # The ear in the photo is a little larger than the model's: widen its shadow so none of it lands on the head.
+        ear_print = np.zeros(image.shape[:2], np.uint8)
+        for k, (p, index) in shapes.items():
+            if k != "head":
+                x, y_, d = see(p)
+                for t in np.stack([x, y_], -1)[index]: cv2.fillConvexPoly(ear_print, np.round(t * 8).astype(np.int32), 1, shift=3)
+        ear_print = cv2.dilate(ear_print, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+        corners, far = np.concatenate([a for a, _ in faces]), np.concatenate([b for _, b in faces])
+        for i in np.argsort(-far): cv2.fillConvexPoly(depth, np.round(corners[i] * 8).astype(np.int32), float(far[i]), shift=3)
+        eyes.append((name, image, see, depth, -turn.T @ move, ear_print))
+    return eyes
+
+def look(eyes, p, normal, power=3, head=False):
+    total, weight = np.zeros(p.shape, np.float32), np.zeros(p.shape[:-1], np.float32)
+    for name, image, see, depth, eye, ear_print in eyes:
+        x, y_, d = see(p)
+        to = eye - p
+        facing = (normal * to).sum(-1) / np.linalg.norm(to, axis=-1)
+        mx, my = x.astype(np.float32), y_.astype(np.float32)
+        # Hidden points, and points at the photo's or the head's edge, do not count.
+        front = cv2.remap(depth, mx, my, cv2.INTER_NEAREST, borderValue=0) > d - 0.06
+        if head: front &= cv2.remap(ear_print, mx, my, cv2.INTER_NEAREST) == 0
+        inside = np.clip(np.minimum(np.minimum(x, 959 - x), np.minimum(y_, 1279 - y_)) / 40, 0, 1)
+        seen = cv2.remap(image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).reshape(p.shape)
+        wall = (seen.mean(-1) > 118) & (seen[..., 0] > seen[..., 2] - 14)  # the room behind him is pale and bluish, he never is
+        if wall.ndim == 2: wall = cv2.dilate(wall.astype(np.uint8), np.ones((9, 9))) > 0
+        w = np.clip((facing - 0.28) / 0.72, 0, 1) ** power * front.reshape(facing.shape) * inside * ~wall
+        w = cv2.GaussianBlur(w.astype(np.float32), (0, 0), 6) * (w > 0) if w.ndim == 2 else w
+        total += cv2.remap(image, mx, my, cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE).reshape(p.shape) * w[..., None]
+        weight += w
+    return total / np.maximum(weight, 1e-5)[..., None], weight
+
+if len(sys.argv) > 3:
+    points = json.loads(pathlib.Path(sys.argv[3]).read_text())
+    eyes = side_photos(sys.argv[2], points)
+    grid = np.array(points["head"]["P"], np.float32).reshape(257, 257, 3)
+    gx, gy = np.meshgrid(np.linspace(0, 256, W, dtype=np.float32), np.linspace(0, 256, H, dtype=np.float32))
+    p = cv2.remap(grid, gx, gy, cv2.INTER_CUBIC)
+    normal = np.cross(np.gradient(p, axis=0), np.gradient(p, axis=1))
+    normal /= np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-9)
+    normal *= np.sign((normal * (p - [0, -0.2, -0.1])).sum(-1, keepdims=True))
+    seen_side, trust = look([e for e in eyes if e[0] in ("8", "9", "10", "11")], p, normal, head=True)
+    # Phone light to studio light: match the skin where both know it, a ring down each cheek.
+    lum = lambda c: c @ np.array([0.114, 0.587, 0.299], np.float32)
+    gains = []
+    for sign in (-1, 1):
+        ring = (deg > 40) & (deg < 58) & (np.sign(angle) * np.ones_like(deg) == sign) & (ys > 272) & (ys < 318) & (trust > 0.05)
+        gains.append(np.median(wrap[ring], 0) / np.median(seen_side[ring], 0))
+    gain = np.where((angle < 0)[..., None], gains[0], gains[1])
+    print("gains", np.round(gains, 2))
+    lit = np.clip(seen_side * gain, 0, 255)
+    # What one side's photos missed, mostly behind the ear, the other side's saw: mirror it.
+    calm = lit.copy()  # but not the mole on the left of his neck
+    x, y_, _ = eyes[[e[0] for e in eyes].index("9")][2](p)
+    mole = cv2.GaussianBlur((((x - 753) ** 2 + (y_ - 915) ** 2 < 20 ** 2) & (angle > 0)).astype(np.float32), (0, 0), 3)[..., None]
+    calm = calm * (1 - mole) + cv2.GaussianBlur(calm, (0, 0), 16) * mole
+    swap, swap_trust = calm[:, ::-1], trust[:, ::-1]
+    take = np.clip((0.12 - trust) / 0.1, 0, 1) * step(84, 94, deg) * (swap_trust > trust)
+    take = cv2.GaussianBlur(take.astype(np.float32), (0, 0), 4)[..., None]
+    lit, trust = lit * (1 - take) + swap * take, np.maximum(trust, swap_trust * (take[..., 0] > 0.5))
+    # Under and round the ear no photo sees the head: carry the colours next to it inwards.
+    hole = (cv2.GaussianBlur(trust.astype(np.float32), (0, 0), 5) < 0.1) & (deg > 78) & (deg < 128) & (ys > 250) & (ys < 372)
+    ring = (trust >= 0.12) & (deg > 60) & (deg < 150) & (ys > 235) & (ys < 385) & (lum(lit) > 88)
+    small = lambda a: cv2.resize(a.astype(np.float32), (W // 4, H // 4), interpolation=cv2.INTER_AREA)
+    near, sum_ = small(lit * ring[..., None]), small(ring)
+    lit_hole = np.zeros_like(near)
+    known = np.zeros(sum_.shape, bool)
+    for s_ in (2, 5, 12, 30):
+        a, b_ = cv2.GaussianBlur(near, (0, 0), s_), cv2.GaussianBlur(sum_, (0, 0), s_)
+        new = ~known & (b_ > 0.03)
+        lit_hole[new] = (a / np.maximum(b_, 1e-6)[..., None])[new]
+        known |= new
+    lit_hole = cv2.GaussianBlur(cv2.resize(lit_hole, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 14)
+    soft_hole = cv2.GaussianBlur(cv2.dilate(hole.astype(np.uint8), np.ones((25, 25))).astype(np.float32), (0, 0), 9)[..., None]
+    lit = lit * (1 - soft_hole) + lit_hole * soft_hole
+    trust = np.where((soft_hole[..., 0] > 0.01) & (deg > 72), 1, trust)
+    # In the portrait his hair is short and full, in these photos thin over a shining scalp. Keep where it grows
+    # and how the strands run, but give it the portrait's density: near black on top, a fade above the ear.
+    tone = lum(lit)
+    grows = np.zeros((H, W), np.float32)
+    for name, _, see, *_ in eyes:
+        if name in m["hairline"]:
+            loop = np.zeros((1280, 960), np.uint8)
+            cv2.fillPoly(loop, [np.array(m["hairline"][name])], 1)
+            x, y_, _ = see(p)
+            half = (angle > 0 if name == "9" else angle < 0) & (deg > 50) & (deg < 150)
+            grows += cv2.remap(cv2.GaussianBlur(loop.astype(np.float32), (0, 0), 5), x.astype(np.float32), y_.astype(np.float32), cv2.INTER_LINEAR) * half
+    grows = np.maximum(grows, grows[:, ::-1] * step(92, 100, deg))
+    # Towards the face the portrait's own hairline takes over.
+    grows = np.maximum(grows, step(-3, 5, deg - np.interp(ys, [150, 200, 230, 250, 268], [40, 51, 58, 63, 76])) * step(272, 258, ys))
+    trust = np.maximum(trust, grows * (deg < 150))
+    detail = np.clip(tone / np.maximum(cv2.GaussianBlur(tone, (0, 0), 12), 8), 0.4, 1.6)[..., None]
+    fade = (step(212, 286, ys) * (1 - step(98, 112, deg)))[..., None]
+    cut = (np.array([25, 23, 24], np.float32) * (1 - fade) + np.array([74, 90, 116], np.float32) * fade) * detail
+    lit = lit * (1 - grows[..., None]) + cut * grows[..., None]
+    # The portrait knows his hairline from the front, so it keeps the temples; the cheeks change over sooner.
+    turn_over = 47 + 8 * step(292, 276, ys) + 4 * step(240, 225, ys)
+    use = step(0, 13, deg - turn_over + strands(6, 12) * 1.2) * np.clip(trust / 0.05, 0, 1) * step(150, 172, ys)
+    use = cv2.GaussianBlur(use.astype(np.float32), (0, 0), 5)[..., None]
+
+    # Past the photos' reach skin and hair carry on with the drawn version, in the same colours.
+    out = out * (1 - use) + lit * use
+    for name, (u0, v0, du, dv) in m["ears"].items():
+        ear = points[name]
+        q, nq = np.array(ear["P"], np.float32).reshape(-1, 1, 3), np.array(ear["N"], np.float32).reshape(-1, 1, 3)
+        sign = 0 if name == "earL" else 1
+        uv = np.array(ear["UV"]).reshape(-1, 2)
+        ax, ay, aw, ah = (round(v) for v in (u0 * W, v0 * H, du * W, dv * H))
+        px = np.round((uv - [u0, v0]) / [du, dv] * [aw - 1, ah - 1]).astype(int)
+        # Spread the front face's points over the map, then let every pixel look itself up.
+        outer = nq[:, 0] @ (np.array(m["ear"]["n"]) * [1 if sign else -1, 1, 1]) > 0.25
+        blur = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
+        at, way, count = np.zeros((ah, aw, 3), np.float32), np.zeros((ah, aw, 3), np.float32), np.zeros((ah, aw), np.float32)
+        np.add.at(at, (px[outer, 1], px[outer, 0]), q[outer, 0])
+        np.add.at(way, (px[outer, 1], px[outer, 0]), nq[outer, 0])
+        np.add.at(count, (px[outer, 1], px[outer, 0]), 1)
+        n_ = np.maximum(blur(count, 2), 1e-6)[..., None]
+        at, way = blur(at, 2) / n_, blur(way, 2) / n_
+        color, sure = look(eyes, at.astype(np.float32), way / np.maximum(np.linalg.norm(way, axis=-1, keepdims=True), 1e-6), 2)
+        keep = cv2.erode(((sure > 0.03) & (n_[..., 0] > 0.02)).astype(np.uint8), np.ones((5, 5)))
+        # Along the rim only skin counts: no hair or wall from behind the ear.
+        middle = cv2.erode(keep, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+        fleshy = (color.mean(-1) > 78) & (color[..., 2] - color[..., 0] > 34)
+        keep = cv2.morphologyEx((keep & (middle | fleshy)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5)))
+        keep &= (color[..., 2] - color[..., 0] > 16)
+        filled = spread(color * gains[sign], keep) * [1.01, 1.02, 0.97]
+        out[ay:ay + ah, ax:ax + aw] = np.clip(filled, 0, 255)
 # The real neck: only the skin between the beard and the open shirt, continued to the sides.
 x0, y0, x1, y1 = m["neck"]
 V = np.array(m["opening"], float)
@@ -93,7 +235,7 @@ neck = spread(photo[y0 * Z:y1 * Z, x0 * Z:x1 * Z], skin_only)
 neck *= (1 - 0.2 * (1 - step(-4, 16, ny - np.maximum(jaw, 375))))[..., None]  # the jaw's shadow
 neck *= (1 - 0.15 * step(50, 76, np.abs(nx - 403.5)))[..., None]
 
-for name, image in ("me-skin-3", out), ("me-neck-2", neck):
+for name, image in ("me-skin-4", out), ("me-neck-2", neck):
     ok, data = cv2.imencode(".webp", np.clip(image, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 90])
     assert ok
     data.tofile(str(here.parent / f"public/models/{name}.webp"))
