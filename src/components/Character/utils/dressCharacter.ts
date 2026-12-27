@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader, mergeVertices } from "three-stdlib";
+import { fetchFile } from "../../../utils/fetchFile";
 
 // Puts Shoaib's head and a suit on the rigged character. Meshes come from
 // scripts/build-me.mjs; the original face stays in the rig, hidden, because
@@ -9,11 +10,16 @@ const HEAD_TILT = -0.08; // the rig rests slightly nodded; this makes the restin
 const HEAD_POSITION = new THREE.Vector3(0, 13.08, -0.12);
 const REPLACED = ["Plane007", "hair", "Ear001", "Eyebrow", "EYEs001", "Neck"];
 
+const loadTexture = async (url: string) => {
+  const local = URL.createObjectURL(await fetchFile(url));
+  return new THREE.TextureLoader().loadAsync(local).finally(() => URL.revokeObjectURL(local));
+};
+
 export const loadHead = (loader: GLTFLoader) =>
   Promise.all([
-    loader.loadAsync("/models/me-head-6.glb"),
-    new THREE.TextureLoader().loadAsync("/models/me-skin-5.webp"),
-    new THREE.TextureLoader().loadAsync("/models/me-neck-2.webp"),
+    fetchFile("/models/me-head-6.glb").then(async (file) => loader.parseAsync(await file.arrayBuffer(), "/models/")),
+    loadTexture("/models/me-skin-5.webp"),
+    loadTexture("/models/me-neck-2.webp"),
   ]);
 
 // The portrait already contains its own light, so skin is shown mostly as
