@@ -21,6 +21,30 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
+    <!-- If the main script or styles get stuck, load the page again. Kept here because it must work without them. -->
+    <script>
+      (() => {
+        const KEY = "start-reloads";
+        const count = () => Number(sessionStorage.getItem(KEY)); // Throws without storage: no loop guard, so no reload.
+        const started = () => document.getElementById("root")?.childElementCount;
+        const again = () => {
+          if (count() >= 3) return;
+          sessionStorage.setItem(KEY, count() + 1);
+          location.reload();
+        };
+        // The wait grows, so a slow connection gets time to finish.
+        try {
+          setTimeout(() => (started() ? sessionStorage.removeItem(KEY) : again()), 20000 * (count() + 1));
+          addEventListener("error", (e) => /\/assets\/index-/.test(e.target.src || e.target.href) && setTimeout(again, 2000), true);
+        } catch {}
+        // The font is only a nicety: without it the page shows in the system font.
+        setTimeout(() => {
+          const font = document.getElementById("font");
+          if (font && !font.sheet) font.remove();
+        }, 6000);
+      })();
+    </script>
+
     <!-- The 3D character, started now instead of after the scripts that use it -->
     <link rel="preload" as="fetch" crossorigin href="/models/character.glb" />
     <link rel="preload" as="fetch" crossorigin href="/models/me-head-6.glb" />
@@ -30,6 +54,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      id="font"
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..700&display=swap"
     />
