@@ -24,3 +24,11 @@ export async function fetchFile(url: string, quiet = 8000, tries = 4): Promise<B
   await new Promise((resolve) => setTimeout(resolve, quiet / 8));
   return fetchFile(url, quiet, tries - 1);
 }
+
+export async function fetchImage(url: string) {
+  const local = URL.createObjectURL(await fetchFile(url));
+  const image = new Image();
+  image.src = local;
+  await image.decode().finally(() => URL.revokeObjectURL(local));
+  return image;
+}

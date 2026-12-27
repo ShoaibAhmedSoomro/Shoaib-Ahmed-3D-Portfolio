@@ -2,7 +2,23 @@ import { lazy, Suspense, useEffect } from "react";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import Page from "./components/Page";
 
-const World = lazy(() => import("./world/World"));
+const importWorld = () => import("./world/World");
+
+// A stuck import() cannot be stopped, so after 20 seconds ask again under a new address and use
+// whichever copy arrives first. The built file name is only found inside the import itself.
+const World = lazy(() => {
+  const file = String(importWorld).match(/World-[\w-]+\.js/)?.[0];
+  let timer = 0;
+  let tries = 0;
+  return new Promise<Awaited<ReturnType<typeof importWorld>>>((resolve, reject) => {
+    importWorld().then(resolve, reject);
+    if (!file) return; // the dev server
+    timer = window.setInterval(() => {
+      if (++tries > 3) reject(new Error("The 3D code did not arrive")); // Shows the page without it.
+      else import(/* @vite-ignore */ `/assets/${file}?${tries}`).then(resolve, () => undefined);
+    }, 20000);
+  }).finally(() => clearInterval(timer));
+});
 
 const LoadError = () => (
   <main role="alert" style={{ minHeight: "100vh", display: "grid", placeContent: "center", gap: "1rem", padding: "2rem", textAlign: "center" }}>

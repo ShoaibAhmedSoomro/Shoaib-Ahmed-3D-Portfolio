@@ -10,6 +10,7 @@ import { createTowers } from "./towers";
 import { createLandmarks } from "./landmarks";
 import { browserBar } from "./editor";
 import { icon, logo, paint, slab, tile } from "./draw";
+import { fetchImage } from "../utils/fetchFile";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 
@@ -85,7 +86,7 @@ export function createBranch() {
 }
 
 /** The projects: seven screens that rise above the avenue as the camera reaches them. */
-export function createScreens(loader: THREE.ImageLoader) {
+export function createScreens() {
   const group = new THREE.Group();
   const [w, h] = [66, 47.5];
   const steel = new THREE.MeshBasicMaterial({ color: "#16252b" });
@@ -111,11 +112,13 @@ export function createScreens(loader: THREE.ImageLoader) {
     holder.add(frame, screen, mast);
     group.add(holder);
     const load = () =>
-      loader.load(project.image, (image) => {
-        picture = image;
-        draw((map.image as HTMLCanvasElement).getContext("2d")!);
-        map.needsUpdate = true;
-      });
+      fetchImage(project.image)
+        .then((image) => {
+          picture = image;
+          draw((map.image as HTMLCanvasElement).getContext("2d")!);
+          map.needsUpdate = true;
+        })
+        .catch(() => undefined); // The screen stays up without its picture.
     return { holder, y, load };
   });
   // Only one screen is ever up beside the text.

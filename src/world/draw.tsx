@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { IconType } from "react-icons";
 import { renderToStaticMarkup } from "react-dom/server";
 import { tech, type Tech } from "../data/stack";
+import { fetchImage } from "../utils/fetchFile";
 
 export const FONT = "Archivo, system-ui, sans-serif";
 const fonts = Promise.all([document.fonts.load(`600 40px Archivo`), document.fonts.load(`500 40px Archivo`)]).catch(() => undefined);
@@ -27,9 +28,7 @@ export async function icon(c: CanvasRenderingContext2D, Icon: IconType, color: s
 
 /** Draws an image file as large as fits a square around the middle of the canvas. */
 export async function logo(c: CanvasRenderingContext2D, src: string, size: number) {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
+  const image = await fetchImage(src);
   const k = size / Math.max(image.naturalWidth, image.naturalHeight);
   const [w, h] = [image.naturalWidth * k, image.naturalHeight * k];
   c.drawImage(image, (c.canvas.width - w) / 2, (c.canvas.height - h) / 2, w, h);

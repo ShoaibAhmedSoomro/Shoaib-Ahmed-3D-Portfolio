@@ -35,7 +35,7 @@ const World = () => {
     const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 14000);
     const city = createCity(phone);
     const branch = createBranch();
-    const screens = createScreens(new THREE.ImageLoader());
+    const screens = createScreens();
     const orbit = createOrbit();
     const editor = createEditor();
     const hall = createHall();
