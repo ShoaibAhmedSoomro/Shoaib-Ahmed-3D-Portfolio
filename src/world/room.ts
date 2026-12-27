@@ -5,8 +5,8 @@ import setAnimations from "../components/Character/utils/animationUtils";
 import { LOGO, LOGO_BOX } from "../components/ui/logoPaths";
 import { paint } from "./draw";
 import { keepExact } from "./film";
-import { sky, skyLight } from "./sky";
-import { surface } from "./surfaces";
+import { AIR, sky, skyLight } from "./sky";
+import { GROUND, surface } from "./surfaces";
 import { rimLight } from "../components/Character/utils/dressCharacter";
 
 const { lerp, smoothstep } = THREE.MathUtils;
@@ -34,13 +34,13 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     group.add(mesh);
   };
   const [long, middle] = [FRONT - BACK, (FRONT + BACK) / 2];
-  side(W * 2, long, surface("boards", matte("#fff")), 0, 0, middle, -Math.PI / 2, 0);
+  side(W * 2, long, surface("boards", matte("#fff")), 0, GROUND, middle, -Math.PI / 2, 0);
   side(W * 2, long, matte("#10181c"), 0, TOP, middle, Math.PI / 2, 0);
   side(long, TOP, wall, -W, TOP / 2, middle, 0, Math.PI / 2);
   side(long, TOP, wall, W, TOP / 2, middle, 0, -Math.PI / 2);
   side(W * 2, TOP, wall, 0, TOP / 2, FRONT, 0, Math.PI);
   // The window: a sill, a head and slim posts, nothing at eye level.
-  box(W * 2, 1.4, 1, 0, 0.7, BACK, metal);
+  box(W * 2, 1.4, 1, 0, GROUND + 0.7, BACK, metal);
   box(W * 2, 1.4, 1, 0, TOP - 0.7, BACK, metal);
   for (let i = 0; i <= 5; i++) box(0.5, TOP, 0.7, (i / 5 - 0.5) * (W * 2 - 0.5), TOP / 2, BACK, metal);
 
@@ -97,9 +97,33 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     light.shadow.radius = 5;
     light.shadow.normalBias = 0.06;
   }
-  Object.assign(key.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 70 });
+  Object.assign(key.shadow.camera, { left: -40, right: 40, top: 26, bottom: -26, near: 1, far: 120 });
+  const FRONT_KEY = { at: key.position.clone(), color: key.color.clone() };
   // Lights stay in the scene at all times: changing how many are on makes three.js rebuild every material.
   scene.add(lamp, cone, cone.target, key, key.target, monitorLight);
+
+  // Dust in the air round the lamp: the light scattered along each line of sight, added up in closed form.
+  const REACH = 17;
+  const dust = new THREE.Mesh(
+    new THREE.SphereGeometry(REACH, 32, 20),
+    new THREE.ShaderMaterial({
+      ...ownHalo, blending: THREE.CustomBlending, blendDst: THREE.OneFactor, blendSrc: THREE.OneFactor, depthWrite: false,
+      uniforms: { ...sky, uPower: { value: 0 } }, defines: { STEPS: 1, EXACT: "" },
+      vertexShader: "varying vec3 vAt; varying vec3 vEye; void main() { vAt = position; vEye = cameraPosition - modelMatrix[3].xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: /* glsl */ `
+        #include <common>
+        ${AIR}
+        varying vec3 vAt, vEye; uniform float uPower;
+        void main() {
+          vec3 d = normalize(vAt - vEye), closest = vEye - d * dot(vEye, d);
+          float h = max(length(closest), .6), edge = 1. - min(1., h * h / ${(REACH * REACH).toFixed(1)});
+          float drift = .55 + .9 * noise(closest * .22 + vec3(uTime * .05, -uTime * .03, 0.));
+          gl_FragColor = vec4(vec3(1., .62, .34) * atan(sqrt(edge) * ${REACH.toFixed(1)} / h) / h * edge * edge * drift * uPower, 0.);
+        }`,
+    })
+  );
+  dust.position.copy(lamp.position);
+  group.add(dust);
 
   // Soft boxes for the clothes and desk to reflect: warm from the lamp side, window-coloured from the other.
   const studio = new THREE.Scene();
@@ -177,7 +201,7 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
 
   const pointer = { x: 0, y: 0 };
   const update = (t: number, delta: number, time: number) => {
-    const p = group.visible ? power.value : 0;
+    const p = group.visible ? Math.max(0, power.value) : 0; // the flicker can dip below zero
     // Seen from the front the monitor would hide him, so it rises out of the desk once the camera has moved round.
     const front = t > 9 ? 0 : smoothstep(t, 0.3, 0.75);
     if (monitor) {
@@ -192,10 +216,16 @@ export function createRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     // Light from the window behind him: it edges the suit and shines through ears and fingers.
     rimLight.copy(skyLight).multiplyScalar(p * (0.5 + 1.1 * (1 - sky.uNight.value)));
     sign.opacity = p;
-    scene.environmentIntensity = 0.62 * power.value;
-    lamp.intensity = 190 * p;
-    cone.intensity = 300 * p;
-    key.intensity = 0.7 * p;
+    scene.environmentIntensity = 0.62 * Math.max(0, power.value);
+    // Until dawn the key is a soft fill from the front; then it is the sun, laying the window posts across the floor.
+    const dawn = t > 9;
+    lamp.intensity = (dawn ? 60 : 190) * p;
+    cone.intensity = (dawn ? 70 : 300) * p;
+    key.shadow.radius = dawn ? 2 : 5;
+    key.position.copy(dawn ? sky.uKey.value : FRONT_KEY.at).multiplyScalar(dawn ? 55 : 1);
+    key.color.copy(dawn ? sky.uKeyLight.value : FRONT_KEY.color);
+    key.intensity = (dawn ? 4 : 0.7) * p;
+    dust.material.uniforms.uPower.value = p * (dawn ? 0.03 : 0.11);
     monitorLight.intensity = 24 * p * front;
     if (head && neck) {
       const looking = 1 - smoothstep(t, 0.1, 0.6);

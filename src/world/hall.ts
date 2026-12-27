@@ -1,11 +1,17 @@
 import * as THREE from "three";
-import { sky } from "./sky";
+import { AIR, sky } from "./sky";
 import { backend } from "../data/stack";
 import { tile } from "./draw";
 import { WALL_Z } from "./shots";
 
 const { smoothstep } = THREE.MathUtils;
 const [PITCH, ROWS, DEPTH] = [12, 80, 14];
+/** Cold air lying on the floor in slow banks; y is the height above it. */
+const MIST = /* glsl */ `
+  vec3 mist(vec3 c, vec2 p, float y, float away) {
+    float bank = smoothstep(.34, .72, fbm(vec3(p * vec2(.09, .045) + vec2(0., uTime * .1), uTime * .07)));
+    return mix(c, vec3(.03, .105, .125), (1. - exp(-away * .009)) * exp(-y / 3.6) * (.12 + .7 * bank));
+  }`;
 
 /** The server room: racks to the vanishing point, mirrored in a polished floor. */
 export function createHall() {
@@ -14,7 +20,8 @@ export function createHall() {
   const racks = new THREE.InstancedMesh(
     new THREE.BoxGeometry(DEPTH, 24, PITCH),
     new THREE.ShaderMaterial({
-      uniforms: { uTime: sky.uTime },
+      uniforms: sky,
+      defines: { STEPS: 1 },
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
         varying vec3 vPos, vSide; varying float vDist, vMirror; flat varying float vId;
@@ -29,7 +36,8 @@ export function createHall() {
         }`,
       fragmentShader: /* glsl */ `
         #include <common>
-        uniform float uTime;
+        ${AIR}
+        ${MIST}
         varying vec3 vPos, vSide; varying float vDist, vMirror; flat varying float vId;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         // A soft-edged box that fades out instead of shimmering when it gets smaller than a pixel.
@@ -72,7 +80,8 @@ export function createHall() {
           c *= mix(1., .28, vMirror) * exp(-vDist * .0035);
           c += vec3(.010, .034, .041) * (1. - exp(-vDist * .0024));
           c *= mix(.45, 1.15, smoothstep(0., 5., up + 12.)) * (.86 + .28 * hash(floor(vec2(p.x * 3., p.y * 40.)) + vId)); // floor shade, brushed doors
-          gl_FragColor = vec4(c * 1.25, 1.);
+          c = mist(c * 1.25, vec2(sign(vSide.x) * 16., 20. - vId * ${PITCH.toFixed(1)} + vPos.z), up + 12., vDist);
+          gl_FragColor = vec4(c, 1.);
           #include <tonemapping_fragment>
         }`,
     }),
@@ -91,7 +100,28 @@ export function createHall() {
     mesh.position.set(0, y, -560);
     return mesh;
   };
-  group.add(racks, lights, plane("#0b171c", 26, 1), plane("#0c1c22", -0.02, 0.82));
+  // Polished floor: almost a mirror at a glancing angle, dark resin when you look straight down.
+  const floor = plane("#000", -0.02, 0.82);
+  floor.material = new THREE.ShaderMaterial({
+    uniforms: sky, defines: { STEPS: 1 }, transparent: true, side: THREE.DoubleSide,
+    // Alpha in the frame is the bloom weight, so the floor only dims the glow of what it mirrors.
+    blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: "varying vec3 vAt; void main() { vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: /* glsl */ `
+      #include <common>
+      ${AIR}
+      ${MIST}
+      varying vec3 vAt;
+      void main() {
+        vec3 v = cameraPosition - vAt; float away = length(v), fresnel = pow(1. - abs(v.y) / away, 5.);
+        vec2 slab = abs(fract(vAt.xz / 6.) - .5); float joint = smoothstep(.49, .5, max(slab.x, slab.y)) * exp(-away * .012);
+        vec3 c = vec3(.009, .024, .031) * (.8 + .4 * noise(vec3(vAt.xz * .4, 2.))) * (1. - .6 * joint);
+        c *= .45 + .55 * smoothstep(17., 11., abs(vAt.x)); // where the racks stand
+        gl_FragColor = vec4(mist(c, vAt.xz, 0., away), mix(.9, .5, fresnel));
+        gl_FragColor.rgb = aces(gl_FragColor.rgb);
+      }`,
+  }) as never;
+  group.add(racks, lights, plane("#0b171c", 26, 1), floor);
 
   // The backend tools as one wired-up system: three rows, joined where they stand next to each other.
   const wall = new THREE.Group();

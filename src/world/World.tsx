@@ -101,6 +101,7 @@ const World = () => {
     let settled = false;
     let t = readScroll(sections);
     let lastClock = "";
+    let lastAir = "";
 
     const frame = (_time: number, deltaMs: number) => {
       const delta = Math.min(deltaMs / 1000, 0.1);
@@ -130,11 +131,16 @@ const World = () => {
       const now = clockText(hour);
       if (clock && now !== lastClock) clock.textContent = lastClock = now;
 
+      // The light in the scene also falls on the page's glass.
+      const air = shot.set === "city" || t > DAY ? `#${skyLight.getHexString()}` : shot.set === "room" ? "#ffb27a" : "#5fd0de";
+      if (air !== lastAir) document.documentElement.style.setProperty("--ambient", (lastAir = air));
+
       editor.update(t < CUTS[0] ? CUTS[0] : t, time, still);
       hall.update(t);
       branch.update(t, time);
       hemisphere.color.copy(skyLight);
       sun.color.copy(skyLight);
+      sun.intensity = shot.set === "room" ? 0.3 * sky.uNight.value : 1; // indoors the key light is the sun, because it casts shadows
       sun.position.copy(sky.uSun.value.y > 0 ? sky.uSun.value : camera.up).multiplyScalar(100);
 
       screens.setFocus(t - WORK);
@@ -168,7 +174,7 @@ const World = () => {
       // Sun shafts, once the sun is up and in the picture.
       const { x, y, z } = sunAt.copy(sky.uSun.value).multiplyScalar(5000).add(camera.position).project(camera);
       film.settings.uSunAt.value.set(x / 2 + 0.5, y / 2 + 0.5);
-      film.settings.uShafts.value = z < 1 && outdoors.visible ? smoothstep(sky.uSun.value.y, -0.04, 0.04) * (1 - smoothstep(Math.max(Math.abs(x), Math.abs(y)), 1, 1.7)) * (shot.set === "room" ? 0.1 : 0.55) : 0;
+      film.settings.uShafts.value = z < 1 && outdoors.visible ? smoothstep(sky.uSun.value.y, -0.04, 0.04) * (1 - smoothstep(Math.max(Math.abs(x), Math.abs(y)), 1, 1.7)) * (shot.set === "room" ? 0.16 : 0.55) : 0;
       film.develop();
 
       // The other cuts dip through black for a moment.

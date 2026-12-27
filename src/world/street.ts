@@ -115,8 +115,12 @@ function createWater(phone: boolean) {
           vec3 deep = vec3(.004, .022, .027) + uMid * .1 + vec3(.0, .075, .085) * (1. - uNight) + vec3(.02, .08, .075) * edge * (.25 + (1. - uNight)) + SODIUM * edge * .03 * uNight;
           float a = noise(vec3(vAt.xz * .55, uTime * .5)), b = noise(vec3(vAt.xz * .55 + 40., uTime * .43));
           float web = pow(1. - abs(a - b), 9.) * (1. - smoothstep(200., 700., away));
-          deep += (SODIUM * .5 * uNight + vec3(1., .85, .6) * (1. - uNight)) * web * edge * .3;
+          // Bright on the shelf, fainter over the deep middle.
+          deep += (SODIUM * .5 * uNight + vec3(1., .85, .6) * (1. - uNight)) * web * (.12 + .5 * edge);
           vec3 c = mix(aces(deep), seen, clamp(f * 1.1 + .26, 0., 1.));
+          // Without the mirror, the lamps still lay their streaks along both banks.
+          float streak = pow(max(0., 1. - abs(mod(vAt.z + n.x * 9., 31.) - 15.5) / 15.5), 6.) * smoothstep(15., 0., ${CANAL.toFixed(1)} - abs(vAt.x) + n.z * 9.);
+          c += SODIUM * streak * uNight * (1. - uMirror) * .24;
           float glint = pow(max(dot(r, uKey), 0.), 420.) * (1. - uNight) * 5.;
           c += vec3(1., .72, .42) * min(glint, 1.);
           vec4 air = haze(vAt, eye);
@@ -177,7 +181,10 @@ function crowd(parts: THREE.BufferGeometry[], places: THREE.Matrix4[], steps: nu
           if (!gl_FrontFacing) n = -n; paint *= .6 + .8 * noise(vAt * 1.6); n = normalize(n + (vec3(noise(vAt * 2.), noise(vAt * 2. + 9.), noise(vAt * 2. + 5.)) - .5) * .8);
         #endif
         vec3 c = paint * daylight(vAt, n, .8) * 1.3;
-        #ifndef LEAVES
+        #ifdef LEAVES
+          // Thin fronds light up yellow-green when the light is behind them.
+          c += paint * vec3(1.5, 1.3, .5) * uKeyLight * pow(max(dot(-v, uKey), 0.), 3.) * .7;
+        #else
           vec3 r = reflect(-v, n); // paint and glass pick up the sky at a glancing angle
           c += clearSky(vec3(r.x, abs(r.y), r.z)) * (.04 + .6 * pow(1. - max(dot(n, v), 0.), 5.));
         #endif

@@ -12,7 +12,7 @@ const external = { target: "_blank", rel: "noopener noreferrer" };
 /** One scene of the film. Order matters: see src/world/shots.ts. */
 const Shot = ({ id, right, className = "", children }: { id?: string; right?: boolean; className?: string; children: ReactNode }) => (
   <section id={id} data-shot className={`shot ${right ? "right" : ""} ${className}`}>
-    {children}
+    <div className="words">{children}</div>
   </section>
 );
 /** Even scenes have their subject on the right and the words on the left; odd ones swap. */
