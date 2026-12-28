@@ -56,12 +56,12 @@ export const projects: Project[] = [
   },
   {
     id: "06",
-    title: "Odoo Connector",
-    category: "Integration · Real Estate",
-    tools: "Python, Odoo 18: connects Odoo to RealEstateApp with one pairing code",
-    image: "/images/work/odoo-connector.webp",
-    alt: "Odoo Connector for RealEstateApp",
-    link: "https://github.com/ShoaibAhmedSoomro/realestateapp-odoo-connector",
+    title: "RDP Setup Studio",
+    category: "Guide · Cloud PC",
+    tools: "HTML, GitHub Actions, Tailscale: set up your own private Windows PC in the cloud",
+    image: "/images/work/rdp-setup-studio.webp",
+    alt: "RDP Setup Studio: step-by-step guide to a cloud Windows PC",
+    link: "https://github.com/ShoaibAhmedSoomro/rdp-setup-studio",
   },
   {
     id: "07",
